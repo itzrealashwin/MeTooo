@@ -24,6 +24,7 @@ import {
   verifyPassengerLocation,
   type LocationLostReason,
   type VerifyLocationResponseData,
+  type VerifyLocationViolationInfo,
 } from './access.api';
 import {
   acquireBrowserLocation,
@@ -44,7 +45,7 @@ type UiNoticeState =
   | { kind: 'gps_unavailable'; message: string }
   | { kind: 'inaccurate'; message: string }
   | { kind: 'stale'; message: string }
-  | { kind: 'outside_area'; message: string }
+  | { kind: 'outside_area'; message: string; violation?: VerifyLocationViolationInfo }
   | { kind: 'pending_more_checks'; message: string }
   | { kind: 'network_error'; message: string };
 
@@ -110,6 +111,7 @@ function deriveNoticeFromSessionContext(
       return {
         kind: 'outside_area',
         message: 'Your location appears outside approved Pune Metro Purple and Aqua line areas.',
+        violation: lastVerification.violation,
       };
     }
   }
@@ -131,41 +133,37 @@ export function MetroVerificationView({ session, mode }: MetroVerificationViewPr
     lastLocationLost,
     applyVerificationOutcome,
     applyLocationLostOutcome,
+    applySuspensionError,
   } = usePassengerSession();
   const { clearEntry } = usePassengerEntry();
 
   const [phase, setPhase] = useState<VerificationPhase>('idle');
   const [permissionState, setPermissionState] = useState<BrowserPermissionState>('prompt');
-  const [notice, setNotice] = useState<UiNoticeState>(() =>
-    deriveNoticeFromSessionContext(lastVerification, lastLocationLost),
-  );
+  const [notice, setNotice] = useState<UiNoticeState>(() => {
+    if (!isLocationSecureContext()) {
+      return {
+        kind: 'insecure_context',
+        message:
+          'Browser location requires HTTPS (or localhost during local development). Open Metooo over HTTPS or localhost.',
+      };
+    }
+    if (!isGeolocationSupported()) {
+      return {
+        kind: 'unsupported',
+        message: 'This browser does not support GPS geolocation.',
+      };
+    }
+    return deriveNoticeFromSessionContext(lastVerification, lastLocationLost);
+  });
   const [lastOutcome, setLastOutcome] = useState<VerifyLocationResponseData | null>(null);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
+    if (!isLocationSecureContext() || !isGeolocationSupported()) {
+      return;
+    }
+
     let active = true;
-
-    if (!isLocationSecureContext()) {
-      setNotice({
-        kind: 'insecure_context',
-        message:
-          'Browser location requires HTTPS (or localhost during local development). Open Metooo over HTTPS or localhost.',
-      });
-      return () => {
-        active = false;
-      };
-    }
-
-    if (!isGeolocationSupported()) {
-      setNotice({
-        kind: 'unsupported',
-        message: 'This browser does not support GPS geolocation.',
-      });
-      return () => {
-        active = false;
-      };
-    }
-
     void queryGeolocationPermission().then((state) => {
       if (!active) {
         return;
@@ -251,6 +249,7 @@ export function MetroVerificationView({ session, mode }: MetroVerificationViewPr
             kind: 'outside_area',
             message:
               'Your location appears outside approved Pune Metro Purple and Aqua line areas.',
+            violation: outcome.violation,
           });
         } else if (
           outcome.reasonCode === 'WITHIN_STATION_GEOFENCE' ||
@@ -286,6 +285,9 @@ export function MetroVerificationView({ session, mode }: MetroVerificationViewPr
           // Keep local UI notice even if reporting location loss hits a transient network error.
         }
       } else if (err instanceof ApiClientError) {
+        if (applySuspensionError(err)) {
+          return;
+        }
         if (err.code === 'SESSION_REVOKED' || err.code === 'SESSION_EXPIRED') {
           // SessionProvider / API error handling will surface terminal status on next sync.
           setNotice({ kind: 'network_error', message: err.message });
@@ -408,6 +410,13 @@ export function MetroVerificationView({ session, mode }: MetroVerificationViewPr
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <div>
                   <p>{notice.message}</p>
+                  {notice.kind === 'outside_area' && notice.violation && (
+                    <p className="mt-1 font-medium text-amber-200">
+                      Violation recorded ({notice.violation.count} of{' '}
+                      {notice.violation.maxViolations}) — {notice.violation.remainingViolations}{' '}
+                      remaining before 24-hour temporary suspension.
+                    </p>
+                  )}
                   {(notice.kind === 'permission_denied' || permissionState === 'denied') && (
                     <p className="mt-1 text-rose-200/80">
                       Browser settings: tap the lock/site icon next to the address bar, set Location

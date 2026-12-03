@@ -10,6 +10,7 @@ import {
   type AnonymousPassengerSession,
   type PassengerSessionStatus,
   type SessionLifecycleState,
+  type SuspensionDetails,
 } from './sessions.api';
 
 const MAX_HEARTBEAT_RETRIES = 3;
@@ -32,6 +33,54 @@ function mapSessionStatusToLifecycle(status: PassengerSessionStatus): SessionLif
     case 'EXPIRED':
       return 'EXPIRED';
   }
+}
+
+function parseSuspensionDetailsFromError(error: unknown): SuspensionDetails | null {
+  if (!(error instanceof ApiClientError)) {
+    return null;
+  }
+
+  if (error.code !== 'ACCESS_SUSPENDED' && error.code !== 'SESSION_SUSPENDED') {
+    return null;
+  }
+
+  const raw = error.details;
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+
+  const record = raw as Record<string, unknown>;
+  const expiresAt =
+    typeof record.expiresAt === 'string'
+      ? record.expiresAt
+      : typeof record.suspendedUntil === 'string'
+        ? record.suspendedUntil
+        : null;
+  const startedAt =
+    typeof record.startedAt === 'string'
+      ? record.startedAt
+      : typeof record.suspendedAt === 'string'
+        ? record.suspendedAt
+        : null;
+  const serverTime =
+    typeof record.serverTime === 'string' ? record.serverTime : new Date().toISOString();
+  const remainingMs =
+    typeof record.remainingMs === 'number' && Number.isFinite(record.remainingMs)
+      ? Math.max(0, record.remainingMs)
+      : expiresAt
+        ? Math.max(0, Date.parse(expiresAt) - Date.parse(serverTime))
+        : 0;
+
+  return {
+    suspended: true,
+    status: 'ACTIVE',
+    banId: typeof record.banId === 'string' ? record.banId : null,
+    reason: typeof record.reason === 'string' ? record.reason : 'MAX_VIOLATIONS_REACHED',
+    startedAt,
+    expiresAt,
+    remainingMs,
+    serverTime,
+  };
 }
 
 function mapSessionErrorToLifecycle(error: unknown): SessionLifecycleState | null {
@@ -87,6 +136,7 @@ export function SessionProvider({
   const [session, setSessionState] = useState<AnonymousPassengerSession | null>(null);
   const [lastVerification, setLastVerification] = useState<VerifyLocationResponseData | null>(null);
   const [lastLocationLost, setLastLocationLost] = useState<LocationLostResponseData | null>(null);
+  const [suspensionInfo, setSuspensionInfo] = useState<SuspensionDetails | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Monotonic generation invalidates in-flight restore/heartbeat responses after logout or new session.
@@ -108,10 +158,68 @@ export function SessionProvider({
       setLifecycleState(mapSessionStatusToLifecycle(nextSession.status));
       setLastVerification(null);
       setLastLocationLost(null);
+      setSuspensionInfo(null);
       setInitStatus('ready');
     },
     [abortActiveRequests],
   );
+
+  const applySuspensionError = useCallback(
+    (error: unknown): boolean => {
+      if (!(error instanceof ApiClientError)) {
+        return false;
+      }
+
+      if (error.code !== 'ACCESS_SUSPENDED' && error.code !== 'SESSION_SUSPENDED') {
+        return false;
+      }
+
+      generationRef.current += 1;
+      abortActiveRequests();
+      heartbeatInFlightRef.current = false;
+      setSessionState(null);
+      setSuspensionInfo(parseSuspensionDetailsFromError(error));
+      setLifecycleState('SUSPENDED');
+      setInitStatus('ready');
+      return true;
+    },
+    [abortActiveRequests],
+  );
+
+  const refreshSessionStatus = useCallback(async (): Promise<void> => {
+    const requestGeneration = generationRef.current;
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    try {
+      const restored = await restoreAnonymousSession(controller.signal);
+      if (controller.signal.aborted || generationRef.current !== requestGeneration) {
+        return;
+      }
+      setSessionState(restored);
+      setSuspensionInfo(null);
+      setLifecycleState(mapSessionStatusToLifecycle(restored.status));
+    } catch (err) {
+      if (controller.signal.aborted || generationRef.current !== requestGeneration) {
+        return;
+      }
+      const parsedSuspension = parseSuspensionDetailsFromError(err);
+      if (parsedSuspension) {
+        setSessionState(null);
+        setSuspensionInfo(parsedSuspension);
+        setLifecycleState('SUSPENDED');
+        return;
+      }
+      const mapped = mapSessionErrorToLifecycle(err);
+      setSessionState(null);
+      setSuspensionInfo(null);
+      setLifecycleState(mapped ?? 'NEW');
+    } finally {
+      if (!controller.signal.aborted && generationRef.current === requestGeneration) {
+        setInitStatus('ready');
+      }
+    }
+  }, []);
 
   const applyVerificationOutcome = useCallback(
     (outcome: VerifyLocationResponseData): void => {
@@ -193,6 +301,7 @@ export function SessionProvider({
     setSessionState(null);
     setLastVerification(null);
     setLastLocationLost(null);
+    setSuspensionInfo(null);
     setLifecycleState('NEW');
   }, [abortActiveRequests]);
 
@@ -236,6 +345,13 @@ export function SessionProvider({
         setLifecycleState(mapSessionStatusToLifecycle(restored.status));
       } catch (err) {
         if (controller.signal.aborted || generationRef.current !== requestGeneration) {
+          return;
+        }
+        const parsedSuspension = parseSuspensionDetailsFromError(err);
+        if (parsedSuspension) {
+          setSessionState(null);
+          setSuspensionInfo(parsedSuspension);
+          setLifecycleState('SUSPENDED');
           return;
         }
         const mapped = mapSessionErrorToLifecycle(err);
@@ -313,6 +429,14 @@ export function SessionProvider({
           return;
         }
 
+        const parsedSuspension = parseSuspensionDetailsFromError(err);
+        if (parsedSuspension) {
+          setSessionState(null);
+          setSuspensionInfo(parsedSuspension);
+          setLifecycleState('SUSPENDED');
+          return;
+        }
+
         const terminalLifecycle = mapSessionErrorToLifecycle(err);
         if (terminalLifecycle && terminalLifecycle !== 'NEW') {
           setSessionState(null);
@@ -371,10 +495,13 @@ export function SessionProvider({
         session,
         lastVerification,
         lastLocationLost,
+        suspensionInfo,
         isLoggingOut,
         setSession,
         applyVerificationOutcome,
         applyLocationLostOutcome,
+        applySuspensionError,
+        refreshSessionStatus,
         clearSession,
         resetToNew,
         logout,

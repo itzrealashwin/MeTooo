@@ -7,8 +7,31 @@ export function parseAllowedOrigins(corsOrigin: string): string[] {
     .filter(Boolean);
 }
 
-export function createCorsOptions(corsOrigin: string): CorsOptions {
+const PRIVATE_LAN_DEV_ORIGIN_REGEX =
+  /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}):5173$/;
+
+export function isOriginAllowed(
+  requestOrigin: string,
+  allowedOrigins: readonly string[],
+  allowDevLanOrigins: boolean,
+): boolean {
+  if (allowedOrigins.includes(requestOrigin)) {
+    return true;
+  }
+
+  if (allowDevLanOrigins && PRIVATE_LAN_DEV_ORIGIN_REGEX.test(requestOrigin)) {
+    return true;
+  }
+
+  return false;
+}
+
+export function createCorsOptions(
+  corsOrigin: string,
+  options?: { allowDevLanOrigins?: boolean },
+): CorsOptions {
   const allowedOrigins = parseAllowedOrigins(corsOrigin);
+  const allowDevLanOrigins = options?.allowDevLanOrigins ?? false;
 
   return {
     origin(requestOrigin, callback) {
@@ -18,7 +41,7 @@ export function createCorsOptions(corsOrigin: string): CorsOptions {
         return;
       }
 
-      if (allowedOrigins.includes(requestOrigin)) {
+      if (isOriginAllowed(requestOrigin, allowedOrigins, allowDevLanOrigins)) {
         callback(null, true);
         return;
       }

@@ -28,10 +28,11 @@ export function useContinuousLocationCheck({
   checkIntervalMs = env.VITE_LOCATION_CHECK_INTERVAL_MS,
   staleAfterMs = env.VITE_LOCATION_STALE_AFTER_MS,
 }: ContinuousLocationOptions): void {
-  const { session, applyVerificationOutcome, applyLocationLostOutcome } = usePassengerSession();
+  const { session, applyVerificationOutcome, applyLocationLostOutcome, applySuspensionError } =
+    usePassengerSession();
 
   const inFlightRef = useRef(false);
-  const lastUsableFixAtRef = useRef<number>(Date.now());
+  const lastUsableFixAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (session?.verification?.lastVerifiedAt) {
@@ -39,6 +40,8 @@ export function useContinuousLocationCheck({
       if (Number.isFinite(parsed)) {
         lastUsableFixAtRef.current = parsed;
       }
+    } else if (lastUsableFixAtRef.current === null) {
+      lastUsableFixAtRef.current = Date.now();
     }
   }, [session?.verification?.lastVerifiedAt]);
 
@@ -75,7 +78,8 @@ export function useContinuousLocationCheck({
     const handleStaleOrUnavailable = async (
       reason: 'PERMISSION_DENIED' | 'POSITION_UNAVAILABLE' | 'TIMEOUT' | 'GPS_STALE',
     ): Promise<void> => {
-      const elapsedSinceFix = Date.now() - lastUsableFixAtRef.current;
+      const lastFixAt = lastUsableFixAtRef.current ?? Date.now();
+      const elapsedSinceFix = Date.now() - lastFixAt;
       if (elapsedSinceFix >= staleAfterMs || reason === 'PERMISSION_DENIED') {
         try {
           const lost = await reportLocationLost(
@@ -136,6 +140,10 @@ export function useContinuousLocationCheck({
           return;
         }
 
+        if (applySuspensionError(err)) {
+          return;
+        }
+
         if (err instanceof GeolocationAcquisitionError) {
           await handleStaleOrUnavailable(
             err.code === 'PERMISSION_DENIED'
@@ -182,5 +190,6 @@ export function useContinuousLocationCheck({
     staleAfterMs,
     applyVerificationOutcome,
     applyLocationLostOutcome,
+    applySuspensionError,
   ]);
 }

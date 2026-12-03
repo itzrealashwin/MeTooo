@@ -20,6 +20,27 @@ import {
   type OutsideMetroViolationReporter,
 } from './violation-reporter.port.js';
 
+export interface VerifyLocationViolationInfo {
+  recorded: boolean;
+  duplicate: boolean;
+  count: number;
+  maxViolations: number;
+  remainingViolations: number;
+  windowHours: number;
+}
+
+export interface VerifyLocationSuspensionInfo {
+  status: 'SUSPENDED';
+  reason: string;
+  startedAt: string;
+  expiresAt: string;
+  suspendedAt: string;
+  suspendedUntil: string;
+  remainingMs: number;
+  remainingViolations: number;
+  serverTime: string;
+}
+
 export interface VerifyLocationOutcome {
   verified: boolean;
   sessionStatus: PassengerSessionStatus;
@@ -34,6 +55,8 @@ export interface VerifyLocationOutcome {
   requiredSuccessCount: number;
   consecutiveSuccessCount: number;
   cookieShouldClear: boolean;
+  violation?: VerifyLocationViolationInfo;
+  suspension?: VerifyLocationSuspensionInfo;
 }
 
 export interface LocationLostOutcome {
@@ -97,6 +120,9 @@ export class AccessService {
     session: AuthenticatedPassengerSession,
     reading: LocationReadingInput,
     now: Date = new Date(),
+    options?: {
+      associatedIdentityReference?: string | null;
+    },
   ): Promise<VerifyLocationOutcome> {
     if (
       session.lastClientLocationTimestamp !== null &&
@@ -176,11 +202,142 @@ export class AccessService {
     }
 
     // Confirmed OUTSIDE_APPROVED_AREA with a fresh, sufficiently accurate reading.
-    await this.violationReporter.reportConfirmedOutsideMetro({
+    const reportOutcome = await this.violationReporter.reportConfirmedOutsideMetro({
       sessionId: session.sessionId,
       verifiedAt: now,
       reasonCode: 'OUTSIDE_APPROVED_AREA',
+      eventId: `outside:${session.sessionId}:${reading.timestamp}`,
+      verificationReference: `verify:${session.sessionId}:${reading.timestamp}`,
+      associatedIdentityReference: options?.associatedIdentityReference ?? null,
     });
+
+    if (reportOutcome) {
+      if (reportOutcome.suspended) {
+        await this.eventRepository.recordEvent({
+          sessionId: session.sessionId,
+          verificationType: 'NONE',
+          resultCode: 'OUTSIDE_APPROVED_AREA',
+          lineId: null,
+          stationId: null,
+          createdAt: now,
+          expiresAt: this.getEventExpiry(now),
+        });
+
+        const suspendedAtIso = reportOutcome.suspendedAt ?? now.toISOString();
+        const suspendedUntilIso =
+          reportOutcome.suspendedUntil ??
+          new Date(now.getTime() + this.env.SUSPENSION_DURATION_HOURS * 3_600_000).toISOString();
+        const remainingMs = Math.max(0, new Date(suspendedUntilIso).getTime() - now.getTime());
+
+        this.logger.warn(
+          {
+            sessionId: session.sessionId,
+            reasonCode: 'OUTSIDE_APPROVED_AREA',
+            violationCount: reportOutcome.violationCount,
+            suspendedUntil: suspendedUntilIso,
+          },
+          'Passenger session suspended after confirmed outside-Metro violation threshold',
+        );
+
+        return {
+          verified: false,
+          sessionStatus: 'SUSPENDED',
+          verificationType: 'NONE',
+          reasonCode: 'OUTSIDE_APPROVED_AREA',
+          stationId: null,
+          stationName: null,
+          lineId: null,
+          lastVerifiedAt: session.lastVerifiedAt ? session.lastVerifiedAt.toISOString() : null,
+          graceStartedAt: null,
+          graceExpiresAt: null,
+          requiredSuccessCount: this.env.LOCATION_REQUIRED_SUCCESS_COUNT,
+          consecutiveSuccessCount: 0,
+          cookieShouldClear: false,
+          violation: {
+            recorded: reportOutcome.recorded,
+            duplicate: reportOutcome.duplicate,
+            count: reportOutcome.violationCount,
+            maxViolations: reportOutcome.maxViolations,
+            remainingViolations: 0,
+            windowHours: reportOutcome.windowHours,
+          },
+          suspension: {
+            status: 'SUSPENDED',
+            reason: 'MAX_VIOLATIONS_REACHED',
+            startedAt: suspendedAtIso,
+            expiresAt: suspendedUntilIso,
+            suspendedAt: suspendedAtIso,
+            suspendedUntil: suspendedUntilIso,
+            remainingMs,
+            remainingViolations: 0,
+            serverTime: now.toISOString(),
+          },
+        };
+      }
+
+      const updatedWarning = await this.sessionRepository.updateLocationVerificationState({
+        sessionId: session.sessionId,
+        expectedMinClientTimestamp: reading.timestamp,
+        nextStatus: 'LOCATION_UNVERIFIED',
+        lastVerifiedAt: null,
+        lastClientLocationTimestamp: reading.timestamp,
+        consecutiveLocationSuccessCount: 0,
+        locationGraceStartedAt: null,
+        locationGraceExpiresAt: null,
+        verifiedLineId: null,
+        verifiedStationId: null,
+        verifiedStationName: null,
+      });
+
+      if (!updatedWarning.updated) {
+        this.throwConcurrentUpdateError(updatedWarning.session);
+      }
+
+      await this.eventRepository.recordEvent({
+        sessionId: session.sessionId,
+        verificationType: 'NONE',
+        resultCode: 'OUTSIDE_APPROVED_AREA',
+        lineId: null,
+        stationId: null,
+        createdAt: now,
+        expiresAt: this.getEventExpiry(now),
+      });
+
+      this.logger.info(
+        {
+          sessionId: session.sessionId,
+          nextStatus: 'LOCATION_UNVERIFIED',
+          reasonCode: 'OUTSIDE_APPROVED_AREA',
+          violationCount: reportOutcome.violationCount,
+          remainingViolations: reportOutcome.remainingViolations,
+        },
+        'Confirmed outside-Metro violation recorded; passenger warned',
+      );
+
+      return {
+        verified: false,
+        sessionStatus: 'LOCATION_UNVERIFIED',
+        verificationType: 'NONE',
+        reasonCode: 'OUTSIDE_APPROVED_AREA',
+        stationId: null,
+        stationName: null,
+        lineId: null,
+        lastVerifiedAt: null,
+        graceStartedAt: null,
+        graceExpiresAt: null,
+        requiredSuccessCount: this.env.LOCATION_REQUIRED_SUCCESS_COUNT,
+        consecutiveSuccessCount: 0,
+        cookieShouldClear: false,
+        violation: {
+          recorded: reportOutcome.recorded,
+          duplicate: reportOutcome.duplicate,
+          count: reportOutcome.violationCount,
+          maxViolations: reportOutcome.maxViolations,
+          remainingViolations: reportOutcome.remainingViolations,
+          windowHours: reportOutcome.windowHours,
+        },
+      };
+    }
 
     const shouldRevoke = this.env.LOCATION_REVOKE_ON_OUTSIDE_AREA;
     const nextStatus: PassengerSessionStatus = shouldRevoke
@@ -425,6 +582,10 @@ export class AccessService {
 
     if (latestSession && latestSession.status === 'EXPIRED') {
       throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
+    }
+
+    if (latestSession && latestSession.status === 'SUSPENDED') {
+      throw AppError.forbidden('Access is currently suspended.', 'ACCESS_SUSPENDED');
     }
 
     throw AppError.conflict(

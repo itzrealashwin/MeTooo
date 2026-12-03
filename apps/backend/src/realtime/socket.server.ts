@@ -6,6 +6,7 @@ import { createCorsOptions } from '../config/cors.js';
 export interface SocketServerOptions {
   httpServer: HttpServer;
   corsOrigin: string;
+  allowDevLanOrigins?: boolean;
   logger: Logger;
 }
 
@@ -33,10 +34,10 @@ function registerSocketHandlers(io: SocketIOServer, logger: Logger): void {
 }
 
 export function createSocketServer(options: SocketServerOptions): SocketIOServer {
-  const { httpServer, corsOrigin, logger } = options;
+  const { httpServer, corsOrigin, allowDevLanOrigins, logger } = options;
 
   const io = new SocketIOServer(httpServer, {
-    cors: createCorsOptions(corsOrigin),
+    cors: createCorsOptions(corsOrigin, { allowDevLanOrigins }),
     transports: ['websocket', 'polling'],
     pingInterval: 25_000,
     pingTimeout: 20_000,

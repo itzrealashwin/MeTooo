@@ -11,6 +11,12 @@ import {
   MongooseSessionRepository,
   type SessionRepository,
 } from '../sessions/sessions.repository.js';
+import { AccessBanService } from '../violations/access-ban.service.js';
+import { AccessViolationService } from '../violations/access-violation.service.js';
+import {
+  MongooseViolationsRepository,
+  type ViolationsRepository,
+} from '../violations/violations.repository.js';
 import { AccessController } from './access.controller.js';
 import { reportLocationLostBodySchema, verifyLocationBodySchema } from './access.schema.js';
 import { AccessService } from './access.service.js';
@@ -26,6 +32,8 @@ export function createAccessRouter(options: {
   logger: Logger;
   sessionRepository?: SessionRepository;
   eventRepository?: LocationEventRepository;
+  violationsRepository?: ViolationsRepository;
+  banService?: AccessBanService;
   verificationService?: MetroPresenceVerificationService;
   violationReporter?: OutsideMetroViolationReporter;
   now?: () => Date;
@@ -33,6 +41,27 @@ export function createAccessRouter(options: {
   const router = Router();
   const sessionRepository = options.sessionRepository ?? new MongooseSessionRepository();
   const eventRepository = options.eventRepository ?? new MongooseLocationEventRepository();
+  const shouldUseMongooseViolations =
+    !options.sessionRepository || Boolean(options.violationsRepository);
+  const violationsRepository =
+    options.violationsRepository ??
+    (shouldUseMongooseViolations ? new MongooseViolationsRepository() : undefined);
+  const banService =
+    options.banService ??
+    (violationsRepository
+      ? new AccessBanService(violationsRepository, sessionRepository, options.env, options.logger)
+      : undefined);
+  const violationReporter =
+    options.violationReporter ??
+    (violationsRepository
+      ? new AccessViolationService(
+          violationsRepository,
+          sessionRepository,
+          options.env,
+          options.logger,
+          banService,
+        )
+      : undefined);
 
   const service = new AccessService(
     sessionRepository,
@@ -41,7 +70,7 @@ export function createAccessRouter(options: {
     options.logger,
     {
       verificationService: options.verificationService,
-      violationReporter: options.violationReporter,
+      violationReporter,
     },
   );
 
@@ -49,6 +78,7 @@ export function createAccessRouter(options: {
   const requireSession = createSessionAuthMiddleware({
     env: options.env,
     repository: sessionRepository,
+    banService,
     now: options.now,
   });
   const requireVerificationEligible = createVerificationAccessGuard();

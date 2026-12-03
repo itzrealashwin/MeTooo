@@ -22,6 +22,15 @@ export interface VerifyLocationRequest {
   timestamp: number;
 }
 
+export interface VerifyLocationViolationInfo {
+  recorded: boolean;
+  duplicate: boolean;
+  count: number;
+  maxViolations: number;
+  remainingViolations: number;
+  windowHours: number;
+}
+
 export interface VerifyLocationResponseData {
   verified: boolean;
   sessionStatus: PassengerSessionStatus;
@@ -35,6 +44,7 @@ export interface VerifyLocationResponseData {
   graceExpiresAt: string | null;
   requiredSuccessCount: number;
   consecutiveSuccessCount: number;
+  violation?: VerifyLocationViolationInfo;
 }
 
 export type LocationLostReason =

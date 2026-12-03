@@ -3,6 +3,7 @@ import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { sendSuccess } from '../../shared/types/api-response.js';
 import { clearSessionCookie } from '../../shared/utils/cookies.js';
+import { deriveSupportingIdentityReference } from '../violations/access-ban.service.js';
 import type { ReportLocationLostBody, VerifyLocationBody } from './access.schema.js';
 import type { AccessService } from './access.service.js';
 
@@ -19,6 +20,11 @@ export class AccessController {
     }
 
     const body = req.body as VerifyLocationBody;
+    const associatedIdentityReference = deriveSupportingIdentityReference(
+      req.ip,
+      this.env.IP_HMAC_SECRET,
+    );
+
     const outcome = await this.accessService.verifyLocation(
       req.passengerSession,
       {
@@ -28,10 +34,22 @@ export class AccessController {
         timestamp: body.timestamp,
       },
       this.now(),
+      {
+        associatedIdentityReference,
+      },
     );
 
     if (outcome.cookieShouldClear) {
       clearSessionCookie(res, this.env);
+    }
+
+    if (outcome.sessionStatus === 'SUSPENDED' && outcome.suspension) {
+      throw AppError.forbidden(
+        'Access has been temporarily suspended for 24 hours due to repeated confirmed outside-Metro violations.',
+        'ACCESS_SUSPENDED',
+        outcome.suspension,
+        true,
+      );
     }
 
     const code = outcome.verified
@@ -59,6 +77,7 @@ export class AccessController {
         graceExpiresAt: outcome.graceExpiresAt,
         requiredSuccessCount: outcome.requiredSuccessCount,
         consecutiveSuccessCount: outcome.consecutiveSuccessCount,
+        ...(outcome.violation ? { violation: outcome.violation } : {}),
       },
     });
   };

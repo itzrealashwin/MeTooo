@@ -32,6 +32,9 @@ declare global {
     interface Request {
       requestId?: string;
       passengerSession?: AuthenticatedPassengerSession;
+      adminActor?: {
+        adminId: string;
+      };
     }
   }
 }

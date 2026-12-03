@@ -23,6 +23,7 @@ async function bootstrap(): Promise<void> {
   const io = createSocketServer({
     httpServer,
     corsOrigin: env.CORS_ORIGIN,
+    allowDevLanOrigins: env.NODE_ENV === 'development',
     logger,
   });
 

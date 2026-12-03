@@ -43,6 +43,19 @@ export interface HeartbeatSessionResponse extends AnonymousPassengerSession {
   serverTime: string;
 }
 
+export interface SuspensionDetails {
+  sessionId?: string;
+  displayName?: string;
+  suspended: boolean;
+  status: 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'NONE';
+  banId: string | null;
+  reason: string | null;
+  startedAt: string | null;
+  expiresAt: string | null;
+  remainingMs: number;
+  serverTime: string;
+}
+
 export async function createAnonymousSession(
   displayName: string,
   idempotencyKey: string,
@@ -90,6 +103,18 @@ export async function logoutAnonymousSession(
 ): Promise<{ loggedOut: boolean }> {
   const response =
     await client.post<ApiSuccessResponse<{ loggedOut: boolean }>>('/sessions/me/logout');
+
+  return response.data.data;
+}
+
+export async function getSessionSuspensionStatus(
+  signal?: AbortSignal,
+  client: AxiosInstance = apiClient,
+): Promise<SuspensionDetails> {
+  const response = await client.get<ApiSuccessResponse<SuspensionDetails>>(
+    '/sessions/me/suspension',
+    { signal },
+  );
 
   return response.data.data;
 }

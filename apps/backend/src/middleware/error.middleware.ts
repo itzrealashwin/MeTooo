@@ -86,7 +86,7 @@ export function createErrorMiddleware(options: {
         statusCode: err.statusCode,
         code: err.code,
         message: err.message,
-        details: !isProduction ? err.details : undefined,
+        details: !isProduction || err.exposeDetails ? err.details : undefined,
       });
       return;
     }

@@ -5,6 +5,7 @@ import {
   MongooseSessionRepository,
   type SessionRepository,
 } from '../modules/sessions/sessions.repository.js';
+import type { AccessBanService } from '../modules/violations/access-ban.service.js';
 import { AppError } from '../shared/errors/app-error.js';
 import {
   clearSessionCookie,
@@ -15,6 +16,7 @@ import {
 export interface SessionAuthMiddlewareOptions {
   env: AppEnv;
   repository?: SessionRepository;
+  banService?: AccessBanService;
   now?: () => Date;
 }
 
@@ -63,19 +65,6 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
       }
 
       const now = getNow();
-      const idleTimeoutMs = options.env.SESSION_IDLE_TIMEOUT_MS;
-      const idleExpired =
-        idleTimeoutMs > 0 && now.getTime() - session.lastActivityAt.getTime() >= idleTimeoutMs;
-
-      if (
-        session.status === 'EXPIRED' ||
-        session.expiresAt.getTime() <= now.getTime() ||
-        idleExpired
-      ) {
-        await repository.markSessionExpired(session.sessionId);
-        clearSessionCookie(res, options.env);
-        throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
-      }
 
       if (
         session.status === 'ACCESS_REVOKED' ||
@@ -86,26 +75,103 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
         throw AppError.unauthorized('Session has been revoked.', 'SESSION_REVOKED');
       }
 
-      if (
-        session.status === 'SUSPENDED' ||
-        (session.suspendedUntil !== null && session.suspendedUntil.getTime() > now.getTime())
-      ) {
-        throw AppError.forbidden('Session is currently suspended.', 'SESSION_SUSPENDED');
+      if (options.banService) {
+        const activeBan = await options.banService.getActiveBan(session.sessionId, now);
+        if (activeBan) {
+          throw AppError.forbidden(
+            'Session is currently suspended.',
+            'SESSION_SUSPENDED',
+            {
+              banId: activeBan.banId,
+              status: 'SUSPENDED',
+              reason: activeBan.reason,
+              startedAt: activeBan.startedAt.toISOString(),
+              expiresAt: activeBan.expiresAt.toISOString(),
+              suspendedAt: activeBan.startedAt.toISOString(),
+              suspendedUntil: activeBan.expiresAt.toISOString(),
+              remainingMs: Math.max(0, activeBan.expiresAt.getTime() - now.getTime()),
+              remainingViolations: 0,
+              serverTime: now.toISOString(),
+            },
+            true,
+          );
+        }
       }
 
-      const touched = await repository.touchSessionActivity(session.sessionId, now);
+      let currentSession = session;
+
+      if (currentSession.status === 'SUSPENDED' || currentSession.suspendedUntil !== null) {
+        if (
+          currentSession.suspendedUntil !== null &&
+          currentSession.suspendedUntil.getTime() > now.getTime()
+        ) {
+          throw AppError.forbidden(
+            'Session is currently suspended.',
+            'SESSION_SUSPENDED',
+            {
+              status: 'SUSPENDED',
+              reason: 'MAX_VIOLATIONS_REACHED',
+              expiresAt: currentSession.suspendedUntil.toISOString(),
+              suspendedUntil: currentSession.suspendedUntil.toISOString(),
+              remainingMs: Math.max(0, currentSession.suspendedUntil.getTime() - now.getTime()),
+              remainingViolations: 0,
+              serverTime: now.toISOString(),
+            },
+            true,
+          );
+        }
+
+        if (
+          currentSession.status === 'SUSPENDED' &&
+          currentSession.suspendedUntil === null &&
+          !options.banService
+        ) {
+          throw AppError.forbidden('Session is currently suspended.', 'SESSION_SUSPENDED');
+        }
+
+        if (currentSession.status === 'SUSPENDED') {
+          await repository.clearSessionSuspension({
+            sessionId: currentSession.sessionId,
+            nextStatus: 'LOCATION_UNVERIFIED',
+          });
+          currentSession = {
+            ...currentSession,
+            status: 'LOCATION_UNVERIFIED',
+            suspendedUntil: null,
+          };
+        }
+      }
+
+      const idleTimeoutMs = options.env.SESSION_IDLE_TIMEOUT_MS;
+      const idleExpired =
+        idleTimeoutMs > 0 &&
+        now.getTime() - currentSession.lastActivityAt.getTime() >= idleTimeoutMs;
+
+      if (
+        currentSession.status === 'EXPIRED' ||
+        currentSession.expiresAt.getTime() <= now.getTime() ||
+        idleExpired
+      ) {
+        await repository.markSessionExpired(currentSession.sessionId);
+        clearSessionCookie(res, options.env);
+        throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
+      }
+
+      const touched = await repository.touchSessionActivity(currentSession.sessionId, now);
       if (!touched) {
         // Re-read to report exact concurrent state transition (e.g., concurrent logout or expiry).
-        const latest = await repository.findSessionBySessionId(session.sessionId);
+        const latest = await repository.findSessionBySessionId(currentSession.sessionId);
         if (latest && (latest.status === 'ACCESS_REVOKED' || latest.status === 'REVOKED')) {
           clearSessionCookie(res, options.env);
           throw AppError.unauthorized('Session has been revoked.', 'SESSION_REVOKED');
+        }
+        if (latest && latest.status === 'SUSPENDED') {
+          throw AppError.forbidden('Session is currently suspended.', 'SESSION_SUSPENDED');
         }
         clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
       }
 
-      let currentSession = session;
       const staleAfterMs = options.env.LOCATION_STALE_AFTER_SECONDS * 1000;
       const gracePeriodMs = options.env.LOCATION_GRACE_PERIOD_SECONDS * 1000;
 
@@ -210,7 +276,14 @@ export function createMetroAccessGuard(): RequestHandler {
     }
 
     if (session.status === 'SUSPENDED') {
-      next(AppError.forbidden('Access is currently suspended.', 'ACCESS_SUSPENDED'));
+      next(
+        AppError.forbidden(
+          'Access is currently suspended.',
+          'ACCESS_SUSPENDED',
+          { status: 'SUSPENDED', remainingViolations: 0 },
+          true,
+        ),
+      );
       return;
     }
 

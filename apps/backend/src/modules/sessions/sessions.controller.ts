@@ -15,15 +15,19 @@ export class SessionsController {
   constructor(
     private readonly sessionsService: SessionsService,
     private readonly env: AppEnv,
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   createSession = async (req: Request, res: Response): Promise<void> => {
     const { displayName } = req.body as CreateSessionBody;
     const rawIdempotencyKey = req.header('idempotency-key');
+    const cookies = parseCookieHeader(req.headers.cookie);
+    const existingCookieToken = parseSessionCookieToken(cookies[this.env.SESSION_COOKIE_NAME]);
 
     const outcome = await this.sessionsService.createAnonymousSession({
       rawDisplayName: displayName,
       rawIdempotencyKey,
+      existingCookieToken,
     });
 
     if (outcome.cookieToken) {
@@ -53,6 +57,22 @@ export class SessionsController {
     });
   };
 
+  getSuspensionStatus = async (req: Request, res: Response): Promise<void> => {
+    const cookies = parseCookieHeader(req.headers.cookie);
+    const parsedToken = parseSessionCookieToken(cookies[this.env.SESSION_COOKIE_NAME]);
+
+    const status = await this.sessionsService.getSuspensionStatusByCookieToken(parsedToken);
+
+    sendSuccess(req, res, {
+      statusCode: 200,
+      code: 'SUSPENSION_STATUS_RETRIEVED',
+      message: status.suspended
+        ? 'Session is temporarily suspended'
+        : 'Session suspension status retrieved',
+      data: status,
+    });
+  };
+
   heartbeat = (req: Request, res: Response): void => {
     if (!req.passengerSession) {
       throw AppError.unauthorized('Authentication is required.', 'AUTHENTICATION_REQUIRED');
@@ -62,7 +82,7 @@ export class SessionsController {
       statusCode: 200,
       code: 'HEARTBEAT_SUCCESS',
       message: 'Session heartbeat recorded',
-      data: this.sessionsService.buildHeartbeatSnapshot(req.passengerSession),
+      data: this.sessionsService.buildHeartbeatSnapshot(req.passengerSession, this.now()),
     });
   };
 

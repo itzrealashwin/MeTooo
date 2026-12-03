@@ -4,6 +4,21 @@ export interface ConfirmedOutsideMetroReport {
   sessionId: string;
   verifiedAt: Date;
   reasonCode: 'OUTSIDE_APPROVED_AREA';
+  eventId?: string;
+  verificationReference?: string;
+  associatedIdentityReference?: string | null;
+}
+
+export interface ViolationReportOutcome {
+  recorded: boolean;
+  duplicate: boolean;
+  suspended: boolean;
+  violationCount: number;
+  maxViolations: number;
+  remainingViolations: number;
+  windowHours: number;
+  suspendedAt: string | null;
+  suspendedUntil: string | null;
 }
 
 /**
@@ -14,7 +29,9 @@ export interface ConfirmedOutsideMetroReport {
  * inaccurate GPS, stale readings, tunnel GPS loss, or network errors.
  */
 export interface OutsideMetroViolationReporter {
-  reportConfirmedOutsideMetro(report: ConfirmedOutsideMetroReport): Promise<void>;
+  reportConfirmedOutsideMetro(
+    report: ConfirmedOutsideMetroReport,
+  ): Promise<ViolationReportOutcome | void>;
 }
 
 export class LoggingOutsideMetroViolationReporter implements OutsideMetroViolationReporter {

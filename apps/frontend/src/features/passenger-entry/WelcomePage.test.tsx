@@ -159,4 +159,39 @@ describe('Passenger Entry & Session Creation Flow (Submodule 1A + 1B)', () => {
       expect(screen.getByText('Welcome aboard Pune Metro')).toBeInTheDocument();
     });
   });
+
+  it('generates an idempotency key even when crypto.randomUUID is unavailable on plain HTTP LAN', async () => {
+    const originalRandomUUID = crypto.randomUUID;
+    Object.defineProperty(crypto, 'randomUUID', {
+      configurable: true,
+      value: undefined,
+    });
+
+    try {
+      const apiSpy = vi.spyOn(sessionsApi, 'createAnonymousSession').mockResolvedValue({
+        sessionId: 'sess-lan-0001',
+        displayName: 'LanRider',
+        status: 'LOCATION_CHECK_PENDING',
+        createdAt: '2026-06-01T10:00:00.000Z',
+        expiresAt: '2026-06-01T14:00:00.000Z',
+      });
+
+      const user = userEvent.setup();
+      renderPassengerFlow();
+
+      await user.type(await screen.findByLabelText('Display name'), 'LanRider');
+      await user.click(screen.getByRole('button', { name: /continue/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('Anonymous session created')).toBeInTheDocument();
+      });
+      expect(apiSpy).toHaveBeenCalledTimes(1);
+      expect(apiSpy.mock.calls[0]?.[1]).toMatch(/^[0-9a-f-]{36}$/i);
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', {
+        configurable: true,
+        value: originalRandomUUID,
+      });
+    }
+  });
 });

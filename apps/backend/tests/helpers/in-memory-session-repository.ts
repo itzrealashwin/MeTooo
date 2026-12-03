@@ -254,4 +254,53 @@ export class InMemorySessionRepository implements SessionRepository {
 
     return { updated: true, session: { ...found } };
   }
+
+  async updateViolationCount(sessionId: string, violationCount: number): Promise<void> {
+    const found = this.sessions.get(sessionId);
+    if (found) {
+      found.violationCount = violationCount;
+    }
+  }
+
+  async suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found) {
+      return;
+    }
+    if (
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED'
+    ) {
+      return;
+    }
+
+    found.status = 'SUSPENDED';
+    found.suspendedUntil = input.suspendedUntil;
+    found.violationCount = input.violationCount;
+    found.consecutiveLocationSuccessCount = 0;
+    found.lastVerifiedAt = null;
+    found.locationGraceStartedAt = null;
+    found.locationGraceExpiresAt = null;
+    found.verifiedLineId = null;
+    found.verifiedStationId = null;
+    found.verifiedStationName = null;
+  }
+
+  async clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: StoredPassengerSession['status'];
+  }): Promise<void> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found || found.status !== 'SUSPENDED') {
+      return;
+    }
+
+    found.status = input.nextStatus;
+    found.suspendedUntil = null;
+  }
 }

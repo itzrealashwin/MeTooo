@@ -115,6 +115,19 @@ export interface SessionRepository {
     revokedAt?: Date | null;
     revocationReason?: string | null;
   }): Promise<{ updated: boolean; session: StoredPassengerSession | null }>;
+
+  updateViolationCount(sessionId: string, violationCount: number): Promise<void>;
+
+  suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void>;
+
+  clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: PassengerSessionStatus;
+  }): Promise<void>;
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -497,5 +510,58 @@ export class MongooseSessionRepository implements SessionRepository {
         verifiedStationName: updated.verifiedStationName ?? null,
       },
     };
+  }
+
+  async updateViolationCount(sessionId: string, violationCount: number): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne({ sessionId }, { $set: { violationCount } });
+  }
+
+  async suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId: input.sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED'] },
+      },
+      {
+        $set: {
+          status: 'SUSPENDED',
+          suspendedUntil: input.suspendedUntil,
+          violationCount: input.violationCount,
+          locationGraceStartedAt: null,
+          locationGraceExpiresAt: null,
+          verifiedLineId: null,
+          verifiedStationId: null,
+          verifiedStationName: null,
+        },
+      },
+    );
+  }
+
+  async clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: PassengerSessionStatus;
+  }): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId: input.sessionId,
+        status: 'SUSPENDED',
+      },
+      {
+        $set: {
+          status: input.nextStatus,
+          suspendedUntil: null,
+        },
+      },
+    );
   }
 }
