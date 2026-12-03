@@ -1,17 +1,42 @@
 @import 'tailwindcss';
 
+@theme {
+  --font-sans:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    sans-serif;
+  --color-brand-purple: #5b21b6;
+  --color-brand-purple-action: #7c3aed;
+  --color-brand-purple-accent: #8b5cf6;
+  --color-brand-aqua: #0ea5e9;
+  --color-brand-aqua-accent: #38bdf8;
+}
+
+:root {
+  /* Surfaces */
+  --metooo-bg-canvas: #020617;
+  --metooo-bg-surface: rgb(15 23 42 / 0.8);
+  --metooo-bg-surface-solid: #0f172a;
+  --metooo-bg-surface-inset: rgb(2 6 23 / 0.6);
+
+  /* Borders */
+  --metooo-border-subtle: #1e293b;
+  --metooo-border-strong: #334155;
+
+  /* Text */
+  --metooo-text-primary: #ffffff;
+  --metooo-text-body: #f1f5f9;
+  --metooo-text-secondary: #cbd5e1;
+  --metooo-text-muted: #94a3b8;
+  --metooo-text-dim: #64748b;
+
+  /* Layout */
+  --metooo-shell-max-width: 28rem; /* 448px / max-w-md */
+}
+
 @layer base {
   html,
   body {
     min-height: 100%;
-    font-family:
-      Inter,
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
   }
 }
