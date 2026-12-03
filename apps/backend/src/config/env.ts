@@ -27,6 +27,7 @@ const envSchema = z.object({
   MONGO_SERVER_SELECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
   MONGO_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   MONGO_HEALTH_TIMEOUT_MS: z.coerce.number().int().positive().default(3_000),
+  PROHIBITED_DISPLAY_NAMES: z.string().trim().default(''),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
