@@ -11,15 +11,30 @@ import { notFoundMiddleware } from './middleware/not-found.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import type { DatabaseHealthChecker } from './modules/health/health.service.js';
+import { createJourneyRouter } from './modules/journey/journey.routes.js';
+import { MongooseJourneyRepository } from './modules/journey/journey.repository.js';
+import { JourneyService } from './modules/journey/journey.service.js';
+import { createMetroRouter } from './modules/metro/metro.routes.js';
+import { MetroService } from './modules/metro/metro.service.js';
 
 export interface CreateAppOptions {
   env: AppEnv;
   logger: Logger;
   checkDb?: DatabaseHealthChecker;
+  metroService?: MetroService;
+  journeyService?: JourneyService;
 }
 
 export function createApp(options: CreateAppOptions): Express {
   const { env, logger, checkDb } = options;
+  const metroService = options.metroService ?? new MetroService();
+  const journeyService =
+    options.journeyService ??
+    new JourneyService({
+      metroService,
+      repository: new MongooseJourneyRepository(),
+      transferTimeoutMinutes: env.TRANSFER_TIMEOUT_MINUTES,
+    });
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -80,6 +95,20 @@ export function createApp(options: CreateAppOptions): Express {
       dbTimeoutMs: env.MONGO_HEALTH_TIMEOUT_MS,
     }),
   );
+
+  const metroRouter = createMetroRouter(metroService);
+  const journeyRouter = createJourneyRouter({
+    journeyService,
+    enableDevTriggers: !isProduction,
+  });
+
+  app.use(`${env.API_PREFIX}/metro`, metroRouter);
+  app.use(`${env.API_PREFIX}/journeys`, journeyRouter);
+
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api/metro', metroRouter);
+    app.use('/api/journeys', journeyRouter);
+  }
 
   app.use(notFoundMiddleware);
   app.use(createErrorMiddleware({ logger, isProduction }));

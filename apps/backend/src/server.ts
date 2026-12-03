@@ -3,7 +3,15 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { getEnv } from './config/env.js';
 import { createLogger } from './config/logger.js';
-import { closeSocketServer, createSocketServer } from './realtime/socket.server.js';
+import { JourneyService } from './modules/journey/journey.service.js';
+import { MongooseJourneyRepository } from './modules/journey/journey.repository.js';
+import { seedMetroNetwork } from './modules/metro/metro.model.js';
+import { MetroService } from './modules/metro/metro.service.js';
+import {
+  closeSocketServer,
+  createSocketRealtimeEmitter,
+  createSocketServer,
+} from './realtime/socket.server.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -13,18 +21,28 @@ async function bootstrap(): Promise<void> {
 
   try {
     await connectDatabase(env, logger);
+    await seedMetroNetwork(logger);
   } catch (err) {
     logger.fatal({ err }, 'Failed to connect to MongoDB on startup');
     process.exit(1);
   }
 
-  const app = createApp({ env, logger });
+  const metroService = new MetroService();
+  const journeyService = new JourneyService({
+    metroService,
+    repository: new MongooseJourneyRepository(),
+    transferTimeoutMinutes: env.TRANSFER_TIMEOUT_MINUTES,
+  });
+
+  const app = createApp({ env, logger, metroService, journeyService });
   const httpServer = createServer(app);
   const io = createSocketServer({
     httpServer,
     corsOrigin: env.CORS_ORIGIN,
     logger,
+    journeyService,
   });
+  journeyService.setRealtimeEmitter(createSocketRealtimeEmitter(io));
 
   httpServer.listen(env.PORT, () => {
     logger.info(
