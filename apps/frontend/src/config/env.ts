@@ -13,6 +13,7 @@ const frontendEnvSchema = z.object({
       },
     )
     .default('http://localhost:4000/api/v1'),
+  VITE_HEARTBEAT_INTERVAL_MS: z.coerce.number().int().min(5_000).max(300_000).default(60_000),
 });
 
 export type FrontendEnv = z.infer<typeof frontendEnvSchema>;

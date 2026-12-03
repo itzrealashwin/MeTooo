@@ -22,10 +22,11 @@ export interface CreateAppOptions {
   checkDb?: DatabaseHealthChecker;
   nicknameAvailabilityPort?: NicknameAvailabilityPort;
   sessionRepository?: SessionRepository;
+  now?: () => Date;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository } = options;
+  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository, now } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -101,6 +102,7 @@ export function createApp(options: CreateAppOptions): Express {
     env,
     logger,
     repository: sessionRepository,
+    now,
   });
   app.use(`${env.API_PREFIX}/sessions`, sessionsRouter);
   if (env.API_PREFIX !== '/api') {

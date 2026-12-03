@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../../components/layout/AppShell';
 import { ApiClientError, apiClient } from '../../lib/api/client';
 import * as sessionsApi from '../sessions/sessions.api';
@@ -9,6 +9,16 @@ import { SessionProvider } from '../sessions/SessionProvider';
 import { EntryReadyPage } from './EntryReadyPage';
 import { PassengerEntryProvider } from './PassengerEntryProvider';
 import { WelcomePage } from './WelcomePage';
+
+beforeEach(() => {
+  vi.spyOn(sessionsApi, 'restoreAnonymousSession').mockRejectedValue(
+    new ApiClientError({
+      message: 'Session cookie is missing.',
+      statusCode: 401,
+      code: 'SESSION_MISSING',
+    }),
+  );
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,11 +48,11 @@ describe('Passenger Entry & Session Creation Flow (Submodule 1A + 1B)', () => {
     expect(apiClient.defaults.withCredentials).toBe(true);
   });
 
-  it('renders branding, welcome heading, display name input, and Continue button', () => {
+  it('renders branding, welcome heading, display name input, and Continue button', async () => {
     renderPassengerFlow();
 
+    expect(await screen.findByText('Welcome aboard Pune Metro')).toBeInTheDocument();
     expect(screen.getByText('Metooo')).toBeInTheDocument();
-    expect(screen.getByText('Welcome aboard Pune Metro')).toBeInTheDocument();
     expect(screen.getByLabelText('Display name')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeInTheDocument();
   });

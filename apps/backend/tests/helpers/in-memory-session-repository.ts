@@ -136,10 +136,56 @@ export class InMemorySessionRepository implements SessionRepository {
     return found ? { ...found } : null;
   }
 
-  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<void> {
+  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean> {
+    // Yield a microtask so concurrent heartbeat + logout tests can interleave.
+    await Promise.resolve();
+
     const found = this.sessions.get(sessionId);
-    if (found) {
-      found.lastActivityAt = activityAt;
+    if (
+      !found ||
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED' ||
+      found.status === 'SUSPENDED' ||
+      found.revokedAt !== null ||
+      found.expiresAt.getTime() <= activityAt.getTime()
+    ) {
+      return false;
     }
+
+    found.lastActivityAt = activityAt;
+    return true;
+  }
+
+  async markSessionExpired(sessionId: string): Promise<void> {
+    const found = this.sessions.get(sessionId);
+    if (
+      found &&
+      found.status !== 'ACCESS_REVOKED' &&
+      found.status !== 'REVOKED' &&
+      found.status !== 'EXPIRED'
+    ) {
+      found.status = 'EXPIRED';
+    }
+  }
+
+  async revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found) {
+      return { found: false, alreadyRevoked: false };
+    }
+
+    if (found.status === 'ACCESS_REVOKED' || found.status === 'REVOKED') {
+      return { found: true, alreadyRevoked: true };
+    }
+
+    found.status = 'ACCESS_REVOKED';
+    found.revokedAt = input.revokedAt;
+    found.revocationReason = input.reason;
+    return { found: true, alreadyRevoked: false };
   }
 }

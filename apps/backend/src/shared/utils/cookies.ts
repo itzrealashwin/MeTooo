@@ -1,3 +1,6 @@
+import type { Response } from 'express';
+import type { AppEnv } from '../../config/env.js';
+
 export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
   if (!cookieHeader || cookieHeader.trim().length === 0) {
     return {};
@@ -58,4 +61,23 @@ export function parseSessionCookieToken(token: string | undefined): ParsedSessio
   }
 
   return { sessionId, sessionSecret };
+}
+
+export function setSessionCookie(res: Response, env: AppEnv, token: string): void {
+  res.cookie(env.SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: env.SESSION_COOKIE_SECURE,
+    sameSite: env.SESSION_COOKIE_SAME_SITE,
+    maxAge: env.SESSION_MAX_AGE,
+    path: '/',
+  });
+}
+
+export function clearSessionCookie(res: Response, env: AppEnv): void {
+  res.clearCookie(env.SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure: env.SESSION_COOKIE_SECURE,
+    sameSite: env.SESSION_COOKIE_SAME_SITE,
+    path: '/',
+  });
 }

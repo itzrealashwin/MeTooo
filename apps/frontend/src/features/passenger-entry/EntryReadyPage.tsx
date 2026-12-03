@@ -1,8 +1,9 @@
-import { ArrowLeft, CheckCircle2, MapPin, UserRound } from 'lucide-react';
+import { CheckCircle2, LogOut, MapPin, UserRound } from 'lucide-react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { usePassengerEntry } from '../../hooks/usePassengerEntry';
 import { usePassengerSession } from '../../hooks/usePassengerSession';
 import type { AnonymousPassengerSession } from '../sessions/sessions.api';
 
@@ -31,19 +32,26 @@ function extractNavigationSession(state: unknown): AnonymousPassengerSession | n
 }
 
 /**
- * Integration boundary handoff for Submodule 1C / 1D (Metro Access Verification).
+ * Integration boundary handoff for Submodule 1D (Metro Access Verification).
  * Blocks direct access if no sanitized anonymous session is held in memory.
  */
 export function EntryReadyPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { session } = usePassengerSession();
+  const { session, isLoggingOut, logout } = usePassengerSession();
+  const { clearEntry } = usePassengerEntry();
 
   const activeSession = session ?? extractNavigationSession(location.state);
 
   if (!activeSession) {
     return <Navigate to="/" replace />;
   }
+
+  const handleLogout = async (): Promise<void> => {
+    clearEntry();
+    await logout();
+    navigate('/', { replace: true });
+  };
 
   return (
     <div className="space-y-4">
@@ -83,7 +91,7 @@ export function EntryReadyPage() {
               <div>
                 <p className="text-sm font-medium text-slate-200">Next Verification Step</p>
                 <p className="text-xs text-slate-400">
-                  Metro station &amp; corridor check (Submodule 1C / 1D)
+                  Metro station &amp; corridor check (Submodule 1D)
                 </p>
               </div>
             </div>
@@ -95,11 +103,12 @@ export function EntryReadyPage() {
           <Button
             type="button"
             variant="secondary"
-            onClick={() => navigate('/')}
+            disabled={isLoggingOut}
+            onClick={() => void handleLogout()}
             className="w-full py-2"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to passenger entry
+            <LogOut className="h-3.5 w-3.5" />
+            {isLoggingOut ? 'Ending session...' : 'Log out'}
           </Button>
         </div>
       </Card>

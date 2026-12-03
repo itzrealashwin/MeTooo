@@ -82,7 +82,15 @@ export interface SessionRepository {
 
   findSessionBySessionId(sessionId: string): Promise<StoredPassengerSession | null>;
 
-  touchSessionActivity(sessionId: string, activityAt: Date): Promise<void>;
+  touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean>;
+
+  markSessionExpired(sessionId: string): Promise<void>;
+
+  revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }>;
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -292,11 +300,69 @@ export class MongooseSessionRepository implements SessionRepository {
     };
   }
 
-  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<void> {
+  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean> {
+    if (mongoose.connection.readyState !== 1) {
+      return false;
+    }
+
+    const result = await PassengerSessionModel.updateOne(
+      {
+        sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED', 'SUSPENDED'] },
+        revokedAt: null,
+        expiresAt: { $gt: activityAt },
+      },
+      { $set: { lastActivityAt: activityAt } },
+    );
+
+    return result.matchedCount > 0;
+  }
+
+  async markSessionExpired(sessionId: string): Promise<void> {
     if (mongoose.connection.readyState !== 1) {
       return;
     }
 
-    await PassengerSessionModel.updateOne({ sessionId }, { $set: { lastActivityAt: activityAt } });
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED'] },
+      },
+      { $set: { status: 'EXPIRED' } },
+    );
+  }
+
+  async revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }> {
+    assertDatabaseConnected();
+
+    const updated = await PassengerSessionModel.findOneAndUpdate(
+      {
+        sessionId: input.sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED'] },
+      },
+      {
+        $set: {
+          status: 'ACCESS_REVOKED',
+          revokedAt: input.revokedAt,
+          revocationReason: input.reason,
+        },
+      },
+      { new: true },
+    ).lean();
+
+    if (updated) {
+      return { found: true, alreadyRevoked: false };
+    }
+
+    const existing = await PassengerSessionModel.findOne({ sessionId: input.sessionId }).lean();
+    if (!existing) {
+      return { found: false, alreadyRevoked: false };
+    }
+
+    return { found: true, alreadyRevoked: true };
   }
 }

@@ -6,7 +6,11 @@ import {
   type SessionRepository,
 } from '../modules/sessions/sessions.repository.js';
 import { AppError } from '../shared/errors/app-error.js';
-import { parseCookieHeader, parseSessionCookieToken } from '../shared/utils/cookies.js';
+import {
+  clearSessionCookie,
+  parseCookieHeader,
+  parseSessionCookieToken,
+} from '../shared/utils/cookies.js';
 
 export interface SessionAuthMiddlewareOptions {
   env: AppEnv;
@@ -21,13 +25,13 @@ export interface SessionAuthMiddlewareOptions {
  * Separation of concerns:
  * Passing this middleware proves only that the passenger holds a valid, unexpired,
  * non-revoked, non-suspended session. Metro presence authorization (checking
- * `status === 'ACTIVE'`) belongs to subsequent location verification middleware.
+ * `status === 'ACTIVE'`) is enforced separately by `createMetroAccessGuard`.
  */
 export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOptions): RequestHandler {
   const repository = options.repository ?? new MongooseSessionRepository();
   const getNow = options.now ?? (() => new Date());
 
-  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const cookies = parseCookieHeader(req.headers.cookie);
       const rawToken = cookies[options.env.SESSION_COOKIE_NAME];
@@ -38,11 +42,13 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
 
       const parsed = parseSessionCookieToken(rawToken);
       if (!parsed) {
+        clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session cookie is invalid.', 'SESSION_INVALID');
       }
 
       const session = await repository.findSessionBySessionId(parsed.sessionId);
       if (!session) {
+        clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session is invalid.', 'SESSION_INVALID');
       }
 
@@ -52,16 +58,31 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
         options.env.SESSION_HASH_SECRET,
       );
       if (!secretValid) {
+        clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session is invalid.', 'SESSION_INVALID');
       }
 
       const now = getNow();
+      const idleTimeoutMs = options.env.SESSION_IDLE_TIMEOUT_MS;
+      const idleExpired =
+        idleTimeoutMs > 0 && now.getTime() - session.lastActivityAt.getTime() >= idleTimeoutMs;
 
-      if (session.expiresAt.getTime() <= now.getTime()) {
+      if (
+        session.status === 'EXPIRED' ||
+        session.expiresAt.getTime() <= now.getTime() ||
+        idleExpired
+      ) {
+        await repository.markSessionExpired(session.sessionId);
+        clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
       }
 
-      if (session.status === 'REVOKED' || session.revokedAt !== null) {
+      if (
+        session.status === 'ACCESS_REVOKED' ||
+        session.status === 'REVOKED' ||
+        session.revokedAt !== null
+      ) {
+        clearSessionCookie(res, options.env);
         throw AppError.unauthorized('Session has been revoked.', 'SESSION_REVOKED');
       }
 
@@ -72,7 +93,17 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
         throw AppError.forbidden('Session is currently suspended.', 'SESSION_SUSPENDED');
       }
 
-      await repository.touchSessionActivity(session.sessionId, now);
+      const touched = await repository.touchSessionActivity(session.sessionId, now);
+      if (!touched) {
+        // Re-read to report exact concurrent state transition (e.g., concurrent logout or expiry).
+        const latest = await repository.findSessionBySessionId(session.sessionId);
+        if (latest && (latest.status === 'ACCESS_REVOKED' || latest.status === 'REVOKED')) {
+          clearSessionCookie(res, options.env);
+          throw AppError.unauthorized('Session has been revoked.', 'SESSION_REVOKED');
+        }
+        clearSessionCookie(res, options.env);
+        throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
+      }
 
       req.passengerSession = {
         id: session.id,
@@ -90,5 +121,89 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
     } catch (err) {
       next(err);
     }
+  };
+}
+
+/**
+ * Authorization guard for Metro-verified passenger endpoints (Submodule 1D+).
+ * Rejects unverified sessions (`LOCATION_CHECK_PENDING`, `LOCATION_UNVERIFIED`)
+ * with `403 ACCESS_VERIFICATION_REQUIRED`.
+ */
+export function createMetroAccessGuard(): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const session = req.passengerSession;
+
+    if (!session) {
+      next(AppError.unauthorized('Authentication is required.', 'AUTHENTICATION_REQUIRED'));
+      return;
+    }
+
+    if (session.status === 'LOCATION_CHECK_PENDING' || session.status === 'LOCATION_UNVERIFIED') {
+      next(
+        AppError.forbidden(
+          'Metro presence verification is required to access this feature.',
+          'ACCESS_VERIFICATION_REQUIRED',
+        ),
+      );
+      return;
+    }
+
+    if (session.status === 'SUSPENDED') {
+      next(AppError.forbidden('Access is currently suspended.', 'ACCESS_SUSPENDED'));
+      return;
+    }
+
+    if (session.status === 'ACCESS_REVOKED' || session.status === 'REVOKED') {
+      next(AppError.unauthorized('Session has been revoked.', 'SESSION_REVOKED'));
+      return;
+    }
+
+    if (session.status === 'EXPIRED') {
+      next(AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED'));
+      return;
+    }
+
+    if (session.status !== 'ACTIVE') {
+      next(
+        AppError.forbidden(
+          'Metro presence verification is required to access this feature.',
+          'ACCESS_VERIFICATION_REQUIRED',
+        ),
+      );
+      return;
+    }
+
+    next();
+  };
+}
+
+/**
+ * Guard for Metro verification endpoints (Submodule 1D) that allows
+ * authenticated passengers whose status is pending, unverified, or active.
+ */
+export function createVerificationAccessGuard(): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    const session = req.passengerSession;
+
+    if (!session) {
+      next(AppError.unauthorized('Authentication is required.', 'AUTHENTICATION_REQUIRED'));
+      return;
+    }
+
+    if (
+      session.status !== 'LOCATION_CHECK_PENDING' &&
+      session.status !== 'LOCATION_UNVERIFIED' &&
+      session.status !== 'ACTIVE'
+    ) {
+      next(
+        AppError.forbidden(
+          'Session is not eligible for Metro verification.',
+          'ACCESS_VERIFICATION_REQUIRED',
+        ),
+      );
+      return;
+    }
+
+    next();
   };
 }

@@ -1,4 +1,11 @@
-export type PassengerSessionStatus = 'LOCATION_CHECK_PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+export type PassengerSessionStatus =
+  | 'LOCATION_CHECK_PENDING'
+  | 'LOCATION_UNVERIFIED'
+  | 'ACTIVE'
+  | 'SUSPENDED'
+  | 'ACCESS_REVOKED'
+  | 'REVOKED'
+  | 'EXPIRED';
 
 export interface AuthenticatedPassengerSession {
   id: string;

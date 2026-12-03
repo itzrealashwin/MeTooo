@@ -65,6 +65,7 @@ const envSchema = z
     SESSION_COOKIE_SECURE: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
     SESSION_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     SESSION_HASH_SECRET: z.string().trim().optional(),
+    SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(0),
     IDEMPOTENCY_RETENTION: z.coerce
       .number()
       .int()
@@ -106,6 +107,14 @@ const envSchema = z
         code: 'custom',
         path: ['SESSION_HASH_SECRET'],
         message: 'SESSION_HASH_SECRET must be at least 16 characters when specified',
+      });
+    }
+
+    if (data.SESSION_IDLE_TIMEOUT_MS > 0 && data.SESSION_IDLE_TIMEOUT_MS < 60_000) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_IDLE_TIMEOUT_MS'],
+        message: 'SESSION_IDLE_TIMEOUT_MS must be 0 (disabled) or at least 60000 ms',
       });
     }
   })

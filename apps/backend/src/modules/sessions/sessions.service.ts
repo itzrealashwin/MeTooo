@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { formatSessionCookieToken } from '../../shared/utils/cookies.js';
+import type { AuthenticatedPassengerSession } from '../../shared/types/express.d.js';
 import {
   DEFAULT_PROHIBITED_TERMS,
   parseProhibitedTerms,
@@ -13,7 +14,9 @@ import {
   generateSessionId,
   generateSessionSecret,
   hashSessionSecret,
+  verifySessionSecret,
 } from './session-crypto.js';
+import { SessionRevocationService } from './session-revocation.service.js';
 import type { SessionRepository } from './sessions.repository.js';
 import { idempotencyKeySchema } from './sessions.schema.js';
 
@@ -32,8 +35,14 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export interface HeartbeatSnapshot extends SanitizedSessionSnapshot {
+  lastActivityAt: string;
+  serverTime: string;
+}
+
 export class SessionsService {
   private readonly prohibitedTerms: readonly string[];
+  private readonly revocationService: SessionRevocationService;
 
   constructor(
     private readonly repository: SessionRepository,
@@ -44,6 +53,53 @@ export class SessionsService {
       ? parseProhibitedTerms(env.PROHIBITED_DISPLAY_NAMES)
       : [];
     this.prohibitedTerms = [...DEFAULT_PROHIBITED_TERMS, ...extraTerms];
+    this.revocationService = new SessionRevocationService(repository, logger);
+  }
+
+  toSanitizedSnapshot(session: AuthenticatedPassengerSession): SanitizedSessionSnapshot {
+    return {
+      sessionId: session.sessionId,
+      displayName: session.displayName,
+      status: session.status,
+      createdAt: session.createdAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+    };
+  }
+
+  buildHeartbeatSnapshot(
+    session: AuthenticatedPassengerSession,
+    serverTime: Date = new Date(),
+  ): HeartbeatSnapshot {
+    return {
+      ...this.toSanitizedSnapshot(session),
+      lastActivityAt: session.lastActivityAt.toISOString(),
+      serverTime: serverTime.toISOString(),
+    };
+  }
+
+  async logoutByCookieToken(
+    parsedToken: { sessionId: string; sessionSecret: string } | null,
+  ): Promise<void> {
+    if (!parsedToken) {
+      return;
+    }
+
+    const session = await this.repository.findSessionBySessionId(parsedToken.sessionId);
+    if (!session) {
+      return;
+    }
+
+    const secretValid = verifySessionSecret(
+      parsedToken.sessionSecret,
+      session.sessionSecretHash,
+      this.env.SESSION_HASH_SECRET,
+    );
+
+    if (!secretValid) {
+      return;
+    }
+
+    await this.revocationService.revokeSession(session.sessionId, 'PASSENGER_LOGOUT');
   }
 
   async createAnonymousSession(input: {
