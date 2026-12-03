@@ -35,6 +35,7 @@ export function createCorsOptions(corsOrigin: string): CorsOptions {
       'x-metro-verified',
       'Idempotency-Key',
     ],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
     exposedHeaders: ['X-Request-Id'],
     maxAge: 600,
   };

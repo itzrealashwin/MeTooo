@@ -62,6 +62,7 @@ export function createApiClient(baseURL: string = env.VITE_API_BASE_URL): AxiosI
   const client = axios.create({
     baseURL,
     timeout: 8_000,
+    withCredentials: true,
     headers: {
       'Content-Type': 'application/json',
       Accept: 'application/json',

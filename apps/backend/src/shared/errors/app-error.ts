@@ -24,7 +24,7 @@ export class AppError extends Error {
     return new AppError({ statusCode: 400, code, message, details });
   }
 
-  static unauthorized(message = 'Passenger session required', code = 'UNAUTHORIZED'): AppError {
+  static unauthorized(message = 'Authentication required', code = 'UNAUTHORIZED'): AppError {
     return new AppError({ statusCode: 401, code, message });
   }
 

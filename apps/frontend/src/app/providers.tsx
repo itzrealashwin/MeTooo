@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from '../components/layout/ErrorBoundary';
+import { PassengerEntryProvider } from '../features/passenger-entry/PassengerEntryProvider';
+import { SessionProvider } from '../features/sessions/SessionProvider';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -19,7 +21,11 @@ export interface AppProvidersProps {
 export function AppProviders({ children }: AppProvidersProps) {
   return (
     <ErrorBoundary>
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <PassengerEntryProvider>{children}</PassengerEntryProvider>
+        </SessionProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 }

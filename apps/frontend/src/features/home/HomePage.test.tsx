@@ -54,7 +54,7 @@ describe('Metooo frontend foundation', () => {
     render(<App />);
 
     expect(screen.getByText('Metooo')).toBeInTheDocument();
-    expect(screen.getByText('Foundation Ready')).toBeInTheDocument();
+    expect(screen.getByText('Welcome aboard Pune Metro')).toBeInTheDocument();
   });
 
   it('displays reachable backend and ready MongoDB status, and supports refresh', async () => {

@@ -16,6 +16,10 @@ import { MongooseJourneyRepository } from './modules/journey/journey.repository.
 import { JourneyService } from './modules/journey/journey.service.js';
 import { createMetroRouter } from './modules/metro/metro.routes.js';
 import { MetroService } from './modules/metro/metro.service.js';
+import type { NicknameAvailabilityPort } from './modules/passenger-entry/nickname-availability.port.js';
+import { createPassengerEntryRouter } from './modules/passenger-entry/passenger-entry.routes.js';
+import type { SessionRepository } from './modules/sessions/sessions.repository.js';
+import { createSessionsRouter } from './modules/sessions/sessions.routes.js';
 
 export interface CreateAppOptions {
   env: AppEnv;
@@ -35,6 +39,12 @@ export function createApp(options: CreateAppOptions): Express {
       repository: new MongooseJourneyRepository(),
       transferTimeoutMinutes: env.TRANSFER_TIMEOUT_MINUTES,
     });
+  nicknameAvailabilityPort?: NicknameAvailabilityPort;
+  sessionRepository?: SessionRepository;
+}
+
+export function createApp(options: CreateAppOptions): Express {
+  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -88,6 +98,9 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   app.use(env.API_PREFIX, apiRateLimiter);
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api', apiRateLimiter);
+  }
   app.use(
     `${env.API_PREFIX}/health`,
     createHealthRouter({
@@ -95,6 +108,23 @@ export function createApp(options: CreateAppOptions): Express {
       dbTimeoutMs: env.MONGO_HEALTH_TIMEOUT_MS,
     }),
   );
+  app.use(
+    `${env.API_PREFIX}/passenger-entry`,
+    createPassengerEntryRouter({
+      extraProhibitedTermsRaw: env.PROHIBITED_DISPLAY_NAMES,
+      availabilityPort: nicknameAvailabilityPort,
+    }),
+  );
+
+  const sessionsRouter = createSessionsRouter({
+    env,
+    logger,
+    repository: sessionRepository,
+  });
+  app.use(`${env.API_PREFIX}/sessions`, sessionsRouter);
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api/sessions', sessionsRouter);
+  }
 
   const metroRouter = createMetroRouter(metroService);
   const journeyRouter = createJourneyRouter({
