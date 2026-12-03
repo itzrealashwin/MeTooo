@@ -44,6 +44,23 @@ export const StationModel =
   (mongoose.models.Station as mongoose.Model<StationDocument> | undefined) ??
   mongoose.model<StationDocument>('Station', stationSchema);
 
+const metroNetworkMetaSchema = new Schema(
+  {
+    networkKey: { type: String, required: true, unique: true, default: 'PUNE_METRO' },
+    routeVersion: { type: String, required: true },
+    stationCount: { type: Number, required: true },
+    openStationCount: { type: Number, required: true },
+    seededAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+);
+
+export type MetroNetworkMetaDocument = InferSchemaType<typeof metroNetworkMetaSchema>;
+
+export const MetroNetworkMetaModel =
+  (mongoose.models.MetroNetworkMeta as mongoose.Model<MetroNetworkMetaDocument> | undefined) ??
+  mongoose.model<MetroNetworkMetaDocument>('MetroNetworkMeta', metroNetworkMetaSchema);
+
 export async function seedMetroNetwork(logger?: Logger): Promise<void> {
   const ops = PUNE_METRO_SEED.stations.map((station: MetroStation) => ({
     updateOne: {
@@ -60,12 +77,32 @@ export async function seedMetroNetwork(logger?: Logger): Promise<void> {
 
   if (ops.length > 0) {
     await StationModel.bulkWrite(ops, { ordered: false });
-    logger?.info(
-      {
-        routeVersion: PUNE_METRO_SEED.routeVersion,
-        stationCount: ops.length,
-      },
-      'Pune Metro network seed synchronized',
-    );
   }
+
+  const openStationCount = PUNE_METRO_SEED.stations.filter(
+    (s) => s.operationalStatus === 'OPEN',
+  ).length;
+
+  await MetroNetworkMetaModel.updateOne(
+    { networkKey: 'PUNE_METRO' },
+    {
+      $set: {
+        networkKey: 'PUNE_METRO',
+        routeVersion: PUNE_METRO_SEED.routeVersion,
+        stationCount: PUNE_METRO_SEED.stations.length,
+        openStationCount,
+        seededAt: new Date(),
+      },
+    },
+    { upsert: true },
+  );
+
+  logger?.info(
+    {
+      routeVersion: PUNE_METRO_SEED.routeVersion,
+      stationCount: ops.length,
+      openStationCount,
+    },
+    'Pune Metro network seed synchronized',
+  );
 }

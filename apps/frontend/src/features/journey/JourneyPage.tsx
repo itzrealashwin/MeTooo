@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, RefreshCw, Route } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { AlertTriangle, ArrowUpDown, RefreshCw, Route } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../components/ui/Card';
+import { ApiClientError } from '../../lib/api/client';
 import {
   cancelJourney,
   completeJourney,
@@ -13,7 +14,11 @@ import {
   fetchOpenStations,
   fetchRoutePreview,
 } from '../../lib/api/journey';
-import { ApiClientError } from '../../lib/api/client';
+import {
+  subscribeToJourneyEvents,
+  type RoomMembershipChangedPayload,
+} from '../../lib/realtime/journeySocket';
+import { getPassengerSession } from '../../lib/session/passengerSession';
 import { ActiveJourneyView } from './components/ActiveJourneyView';
 import { RoutePreviewCard } from './components/RoutePreviewCard';
 import { StationSelector } from './components/StationSelector';
@@ -30,6 +35,25 @@ export function JourneyPage() {
   const [fromStationId, setFromStationId] = useState('');
   const [toStationId, setToStationId] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [lastMembershipEvent, setLastMembershipEvent] =
+    useState<RoomMembershipChangedPayload | null>(null);
+
+  useEffect(() => {
+    const { passengerId } = getPassengerSession();
+    return subscribeToJourneyEvents({
+      passengerId,
+      onJourneyUpdated: (updatedJourney) => {
+        if (updatedJourney.status === 'COMPLETED' || updatedJourney.status === 'CANCELLED') {
+          queryClient.setQueryData(['journey', 'current'], null);
+        } else {
+          queryClient.setQueryData(['journey', 'current'], updatedJourney);
+        }
+      },
+      onRoomMembershipChanged: (payload) => {
+        setLastMembershipEvent(payload);
+      },
+    });
+  }, [queryClient]);
 
   // Preserve idempotency keys across retries for the same intent
   const createIdempotencyKeyRef = useRef<string>(createIdempotencyKey());
@@ -142,6 +166,13 @@ export function JourneyPage() {
     createIdempotencyKeyRef.current = createIdempotencyKey();
   };
 
+  const handleSwapStations = () => {
+    setFromStationId(toStationId);
+    setToStationId(fromStationId);
+    setActionError(null);
+    createIdempotencyKeyRef.current = createIdempotencyKey();
+  };
+
   const isMutating =
     createMutation.isPending ||
     confirmTransferMutation.isPending ||
@@ -192,6 +223,7 @@ export function JourneyPage() {
         )}
         <ActiveJourneyView
           journey={activeJourney}
+          lastMembershipEvent={lastMembershipEvent}
           isBusy={isMutating}
           onConfirmTransfer={() => confirmTransferMutation.mutate(activeJourney.journeyId)}
           onCancel={() => cancelMutation.mutate(activeJourney.journeyId)}
@@ -209,7 +241,7 @@ export function JourneyPage() {
       <Card>
         <div className="mb-4 flex items-center gap-2">
           <Route className="h-4 w-4 text-violet-400" />
-          <h1 className="text-base font-semibold text-white">Select Your Metro Journey</h1>
+          <h1 className="text-base font-semibold text-white">Where are you travelling?</h1>
         </div>
 
         {stationsQuery.isLoading ? (
@@ -236,6 +268,19 @@ export function JourneyPage() {
               disabledStationId={toStationId}
               onSelect={handleSelectFrom}
             />
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSwapStations}
+                disabled={!fromStationId && !toStationId}
+                aria-label="Swap stations"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-40"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                Swap
+              </button>
+            </div>
 
             <StationSelector
               id="to-station"

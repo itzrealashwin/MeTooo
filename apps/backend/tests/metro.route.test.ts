@@ -26,20 +26,44 @@ function createTestApp() {
 }
 
 describe('Metro route graph & API', () => {
-  it('calculates a direct single-leg route on the Purple Line', () => {
+  it('calculates a direct single-leg route from Vanaz to S.N.D.T. College on Aqua Line', () => {
     const route = calculateShortestMetroRoute({
       stations: PUNE_METRO_SEED.stations,
       lines: PUNE_METRO_SEED.lines,
       routeVersion: PUNE_METRO_SEED.routeVersion,
-      fromStationId: 'PCMC',
-      toStationId: 'SWARGATE',
+      fromStationId: 'VANAZ',
+      toStationId: 'SNDT_COLLEGE',
     });
 
     expect(route.isDirect).toBe(true);
     expect(route.transferCount).toBe(0);
     expect(route.legs).toHaveLength(1);
+    expect(route.legs[0]?.lineId).toBe('AQUA');
+    expect(route.legs[0]?.stopCount).toBe(5);
+    expect(route.legs[0]?.direction).toBe('Towards Ramwadi');
+  });
+
+  it('calculates a 1-interchange route from PCMC to Maan via District Court', () => {
+    const route = calculateShortestMetroRoute({
+      stations: PUNE_METRO_SEED.stations,
+      lines: PUNE_METRO_SEED.lines,
+      routeVersion: PUNE_METRO_SEED.routeVersion,
+      fromStationId: 'PCMC',
+      toStationId: 'MAAN',
+    });
+
+    expect(route.isDirect).toBe(false);
+    expect(route.transferCount).toBe(1);
+    expect(route.interchangeStations).toEqual([
+      { stationId: 'DISTRICT_COURT', name: 'District Court (Civil Court)' },
+    ]);
+    expect(route.legs).toHaveLength(2);
     expect(route.legs[0]?.lineId).toBe('PURPLE');
-    expect(route.legs[0]?.direction).toBe('Towards Swargate');
+    expect(route.legs[0]?.toStationId).toBe('DISTRICT_COURT');
+    expect(route.legs[0]?.interchangeStationId).toBe('DISTRICT_COURT');
+    expect(route.legs[1]?.lineId).toBe('PINK');
+    expect(route.legs[1]?.fromStationId).toBe('DISTRICT_COURT');
+    expect(route.legs[1]?.toStationId).toBe('MAAN');
   });
 
   it('calculates a 1-interchange route from Purple Line to Aqua Line via District Court', () => {
@@ -77,11 +101,23 @@ describe('Metro route graph & API', () => {
 
     expect(() =>
       calculateShortestMetroRoute({
-        stations: PUNE_METRO_SEED.stations,
+        stations: [
+          ...PUNE_METRO_SEED.stations,
+          {
+            stationId: 'FUTURE_EXT',
+            name: 'Future Extension',
+            lines: ['PINK'],
+            sequenceByLine: { PINK: 8 },
+            coordinates: { lat: 18.6, lng: 73.71 },
+            geofenceRadiusMeters: 150,
+            operationalStatus: 'UNDER_CONSTRUCTION',
+            interchanges: [],
+          },
+        ],
         lines: PUNE_METRO_SEED.lines,
         routeVersion: PUNE_METRO_SEED.routeVersion,
         fromStationId: 'PCMC',
-        toStationId: 'MAAN',
+        toStationId: 'FUTURE_EXT',
       }),
     ).toThrow(/UNDER_CONSTRUCTION/);
   });
@@ -108,11 +144,11 @@ describe('Metro route graph & API', () => {
     );
     expect(stationIds).toContain('PCMC');
     expect(stationIds).toContain('VANAZ');
+    expect(stationIds).toContain('MAAN');
     expect(stationIds).not.toContain('NIGDI');
-    expect(stationIds).not.toContain('MAAN');
   });
 
-  it('GET /api/metro/routes/preview validates same-station and closed-station requests', async () => {
+  it('GET /api/metro/routes/preview validates same-station, closed-station, and unknown-station requests', async () => {
     const app = createTestApp();
 
     const sameRes = await request(app).get('/api/metro/routes/preview?from=PCMC&to=PCMC');
@@ -122,8 +158,18 @@ describe('Metro route graph & API', () => {
     expect(closedRes.status).toBe(400);
     expect(closedRes.body.error.code).toBe('STATION_NOT_OPERATIONAL');
 
-    const okRes = await request(app).get('/api/metro/routes/preview?from=PCMC&to=VANAZ');
+    const unknownRes = await request(app).get('/api/metro/routes/preview?from=NO_SUCH&to=PCMC');
+    expect(unknownRes.status).toBe(400);
+    expect(unknownRes.body.error.code).toBe('STATION_NOT_FOUND');
+
+    const searchRes = await request(app).get('/api/metro/stations?q=vanaz');
+    expect(searchRes.status).toBe(200);
+    expect(searchRes.body.data.stations).toHaveLength(1);
+    expect(searchRes.body.data.stations[0].stationId).toBe('VANAZ');
+
+    const okRes = await request(app).get('/api/metro/routes/preview?from=PCMC&to=MAAN');
     expect(okRes.status).toBe(200);
     expect(okRes.body.data.transferCount).toBe(1);
+    expect(okRes.body.data.legs[0].interchangeStationId).toBe('DISTRICT_COURT');
   });
 });

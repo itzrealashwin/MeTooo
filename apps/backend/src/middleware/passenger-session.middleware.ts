@@ -28,10 +28,13 @@ export function passengerSessionMiddleware(
   const verifiedHeader = req.header('x-metro-verified')?.trim().toLowerCase();
   const isMetroVerified = verifiedHeader === undefined ? true : verifiedHeader === 'true';
 
-  req.passengerSession = {
+  const session = {
     passengerId: rawPassengerId,
     isMetroVerified,
   };
+
+  req.passenger = session;
+  req.passengerSession = session;
 
   next();
 }

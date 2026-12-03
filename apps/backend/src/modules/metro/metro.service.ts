@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { calculateShortestMetroRoute } from './metro.graph.js';
-import { StationModel } from './metro.model.js';
+import { MetroNetworkMetaModel, StationModel } from './metro.model.js';
 import { PUNE_METRO_SEED } from './metro.seed.js';
 import type {
   MetroLineId,
@@ -22,7 +22,10 @@ export class MongooseMetroRepository implements MetroRepository {
       };
     }
 
-    const docs = await StationModel.find().lean();
+    const [docs, meta] = await Promise.all([
+      StationModel.find().lean(),
+      MetroNetworkMetaModel.findOne({ networkKey: 'PUNE_METRO' }).lean(),
+    ]);
     if (docs.length === 0) {
       return {
         routeVersion: PUNE_METRO_SEED.routeVersion,
@@ -48,7 +51,7 @@ export class MongooseMetroRepository implements MetroRepository {
     }));
 
     return {
-      routeVersion: docs[0]?.routeVersion ?? PUNE_METRO_SEED.routeVersion,
+      routeVersion: meta?.routeVersion ?? docs[0]?.routeVersion ?? PUNE_METRO_SEED.routeVersion,
       stations,
     };
   }

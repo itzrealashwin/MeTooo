@@ -8,6 +8,14 @@ const LINE_BADGE_STYLES: Record<MetroLineId, string> = {
   PINK: 'bg-pink-500/20 text-pink-300 border-pink-500/30',
 };
 
+const LINE_LABELS: Record<MetroLineId, string> = {
+  PURPLE: 'Purple Line',
+  AQUA: 'Aqua Line',
+  PINK: 'Pink Line',
+};
+
+const LINE_ORDER: MetroLineId[] = ['PURPLE', 'AQUA', 'PINK'];
+
 export interface StationSelectorProps {
   id: string;
   label: string;
@@ -26,18 +34,42 @@ export function StationSelector({
   onSelect,
 }: StationSelectorProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeLineFilter, setActiveLineFilter] = useState<'ALL' | MetroLineId>('ALL');
 
   const filteredStations = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
-    if (!query) {
-      return stations;
-    }
-    return stations.filter(
-      (station) =>
+    return stations.filter((station) => {
+      const matchesLine =
+        activeLineFilter === 'ALL' || station.lines.includes(activeLineFilter);
+      const matchesQuery =
+        !query ||
         station.name.toLowerCase().includes(query) ||
-        station.stationId.toLowerCase().includes(query),
-    );
-  }, [stations, searchTerm]);
+        station.stationId.toLowerCase().includes(query);
+      return matchesLine && matchesQuery;
+    });
+  }, [stations, searchTerm, activeLineFilter]);
+
+  const groupedByLine = useMemo(() => {
+    const targetLines = activeLineFilter === 'ALL' ? LINE_ORDER : [activeLineFilter];
+
+    return targetLines
+      .map((lineId) => {
+        const lineStations = filteredStations
+          .filter((station) => station.lines.includes(lineId))
+          .sort(
+            (a, b) =>
+              (a.sequenceByLine[lineId] ?? Number.MAX_SAFE_INTEGER) -
+              (b.sequenceByLine[lineId] ?? Number.MAX_SAFE_INTEGER),
+          );
+
+        return {
+          lineId,
+          lineLabel: LINE_LABELS[lineId],
+          stations: lineStations,
+        };
+      })
+      .filter((group) => group.stations.length > 0);
+  }, [filteredStations, activeLineFilter]);
 
   return (
     <div className="space-y-2">
@@ -54,6 +86,34 @@ export function StationSelector({
             Clear
           </button>
         )}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${label} line filter`}>
+        <button
+          type="button"
+          onClick={() => setActiveLineFilter('ALL')}
+          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+            activeLineFilter === 'ALL'
+              ? 'border-slate-500 bg-slate-700 text-white'
+              : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          All Lines
+        </button>
+        {LINE_ORDER.map((lineId) => (
+          <button
+            key={lineId}
+            type="button"
+            onClick={() => setActiveLineFilter(lineId)}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+              activeLineFilter === lineId
+                ? LINE_BADGE_STYLES[lineId]
+                : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {LINE_LABELS[lineId].replace(' Line', '')}
+          </button>
+        ))}
       </div>
 
       <div className="relative">
@@ -76,16 +136,29 @@ export function StationSelector({
         className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
       >
         <option value="">Select {label.toLowerCase()} station</option>
-        {filteredStations.map((station) => {
-          const isSameAsOther = station.stationId === disabledStationId;
-          return (
-            <option key={station.stationId} value={station.stationId} disabled={isSameAsOther}>
-              {station.name} ({station.lines.join(' / ')})
-              {isSameAsOther ? ' — Already selected' : ''}
-            </option>
-          );
-        })}
+        {groupedByLine.map((group) => (
+          <optgroup key={group.lineId} label={group.lineLabel}>
+            {group.stations.map((station) => {
+              const isSameAsOther = station.stationId === disabledStationId;
+              return (
+                <option
+                  key={`${group.lineId}:${station.stationId}`}
+                  value={station.stationId}
+                  disabled={isSameAsOther}
+                >
+                  {station.name}
+                  {station.lines.length > 1 ? ` (${station.lines.join(' / ')})` : ''}
+                  {isSameAsOther ? ' — Already selected' : ''}
+                </option>
+              );
+            })}
+          </optgroup>
+        ))}
       </select>
+
+      {filteredStations.length === 0 && (
+        <p className="text-xs text-slate-400">No matching operational stations found.</p>
+      )}
 
       {selectedStationId && (
         <div className="flex flex-wrap gap-1.5">

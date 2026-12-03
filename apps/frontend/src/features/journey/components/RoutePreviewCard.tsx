@@ -21,8 +21,8 @@ export function RoutePreviewCard({ preview, onConfirm, isSubmitting }: RoutePrev
         </div>
         <Badge variant={preview.isDirect ? 'success' : 'warning'}>
           {preview.isDirect
-            ? 'Direct'
-            : `${preview.transferCount} Interchange${preview.transferCount > 1 ? 's' : ''}`}
+            ? `${preview.legs[0]?.lineName ?? 'Metro'} · One line · No interchange`
+            : `${preview.transferCount === 1 ? 'One' : preview.transferCount} interchange${preview.transferCount > 1 ? 's' : ''} at ${preview.interchangeStations.map((s) => s.name).join(', ')}`}
         </Badge>
       </div>
 

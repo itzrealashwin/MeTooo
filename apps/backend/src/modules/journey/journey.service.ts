@@ -177,6 +177,17 @@ export class JourneyService {
       );
     }
 
+    if (
+      journey.status === 'IN_TRANSFER' &&
+      journey.transferExpiresAt &&
+      new Date(journey.transferExpiresAt).getTime() <= Date.now()
+    ) {
+      throw AppError.conflict(
+        'Transfer window has expired; please cancel or start a new journey',
+        'TRANSFER_WINDOW_EXPIRED',
+      );
+    }
+
     if (leg.status !== 'WAITING_TO_BOARD' && leg.status !== 'WAITING_FOR_NEXT_TRAIN') {
       throw AppError.conflict(
         `Leg ${legIndex} cannot transition from ${leg.status} to ACTIVE`,
@@ -308,6 +319,16 @@ export class JourneyService {
       throw AppError.conflict(
         `Transfer confirmation is only valid when journey is IN_TRANSFER (got ${journey.status})`,
         'INVALID_TRANSFER_CONFIRMATION',
+      );
+    }
+
+    if (
+      journey.transferExpiresAt &&
+      new Date(journey.transferExpiresAt).getTime() <= Date.now()
+    ) {
+      throw AppError.conflict(
+        'Transfer window has expired; please cancel or start a new journey',
+        'TRANSFER_WINDOW_EXPIRED',
       );
     }
 

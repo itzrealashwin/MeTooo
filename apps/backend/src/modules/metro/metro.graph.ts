@@ -150,7 +150,7 @@ export function calculateShortestMetroRoute(options: {
 
   const fromStation = stationMap.get(fromStationId);
   if (!fromStation) {
-    throw AppError.notFound(`Unknown boarding station: ${fromStationId}`, 'STATION_NOT_FOUND');
+    throw AppError.badRequest(`Unknown boarding station: ${fromStationId}`, 'STATION_NOT_FOUND');
   }
   if (fromStation.operationalStatus !== 'OPEN') {
     throw AppError.badRequest(
@@ -161,7 +161,7 @@ export function calculateShortestMetroRoute(options: {
 
   const toStation = stationMap.get(toStationId);
   if (!toStation) {
-    throw AppError.notFound(`Unknown destination station: ${toStationId}`, 'STATION_NOT_FOUND');
+    throw AppError.badRequest(`Unknown destination station: ${toStationId}`, 'STATION_NOT_FOUND');
   }
   if (toStation.operationalStatus !== 'OPEN') {
     throw AppError.badRequest(
