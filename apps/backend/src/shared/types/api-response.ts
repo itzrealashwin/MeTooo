@@ -12,6 +12,7 @@ export interface ApiErrorMeta {
 
 export interface ApiSuccessResponse<T> {
   success: true;
+  code?: string;
   message: string;
   data: T;
   meta: ApiSuccessMeta;
@@ -38,6 +39,7 @@ export function sendSuccess<T>(
   res: Response,
   options: {
     statusCode?: number;
+    code?: string;
     message?: string;
     data: T;
   },
@@ -46,6 +48,7 @@ export function sendSuccess<T>(
 
   return res.status(statusCode).json({
     success: true,
+    ...(options.code ? { code: options.code } : {}),
     message: options.message ?? 'Request completed successfully',
     data: options.data,
     meta: {

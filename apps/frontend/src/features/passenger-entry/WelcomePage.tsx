@@ -1,18 +1,19 @@
 import { ArrowRight, Loader2, ShieldCheck, TrainFront } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { usePassengerEntry } from '../../hooks/usePassengerEntry';
+import { usePassengerSession } from '../../hooks/usePassengerSession';
 import { ApiClientError } from '../../lib/api/client';
+import { createAnonymousSession } from '../sessions/sessions.api';
 import { DISPLAY_NAME_RULES, validateDisplayName } from './display-name';
-import { validatePassengerDisplayName } from './passenger-entry.api';
 
-function getFriendlyBackendError(error: unknown): string {
+function getFriendlySessionError(error: unknown): string {
   if (error instanceof ApiClientError) {
     if (error.statusCode >= 500) {
-      return 'Metooo is having trouble verifying your display name right now. Please try again.';
+      return 'Metooo could not start your session right now. Please try again.';
     }
     if (error.statusCode === 0) {
       return 'Unable to reach Metooo right now. Check your connection and try again.';
@@ -20,18 +21,32 @@ function getFriendlyBackendError(error: unknown): string {
     return error.message;
   }
 
-  return 'Unable to validate your display name right now. Please try again.';
+  return 'Unable to start your anonymous session right now. Please try again.';
 }
 
 export function WelcomePage() {
   const navigate = useNavigate();
   const { entry, setEntry } = usePassengerEntry();
+  const { session, setSession } = usePassengerSession();
 
-  const [rawName, setRawName] = useState(entry?.displayName ?? '');
+  const [rawName, setRawName] = useState(session?.displayName ?? entry?.displayName ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Reuse the same idempotency key across retries for the same logical display-name submission.
+  const idempotencyRef = useRef<{ displayName: string; key: string } | null>(null);
+
   const trimmedLength = [...rawName.normalize('NFC').trim().replace(/ {2,}/g, ' ')].length;
+
+  const getIdempotencyKey = (displayName: string): string => {
+    if (idempotencyRef.current && idempotencyRef.current.displayName === displayName) {
+      return idempotencyRef.current.key;
+    }
+
+    const nextKey = crypto.randomUUID();
+    idempotencyRef.current = { displayName, key: nextKey };
+    return nextKey;
+  };
 
   const handleNameChange = (nextValue: string): void => {
     setRawName(nextValue);
@@ -56,17 +71,20 @@ export function WelcomePage() {
     setErrorMessage(null);
 
     try {
-      const serverValidation = await validatePassengerDisplayName(clientCheck.displayName);
-      const validatedDraft = {
-        displayName: serverValidation.displayName,
-        normalizedName: serverValidation.normalizedName,
-        availabilityStatus: serverValidation.availabilityStatus,
-      };
+      const idempotencyKey = getIdempotencyKey(clientCheck.displayName);
+      const createdSession = await createAnonymousSession(clientCheck.displayName, idempotencyKey);
 
-      setEntry(validatedDraft);
-      navigate('/entry/next', { state: validatedDraft });
+      setSession(createdSession);
+      setEntry({
+        displayName: createdSession.displayName,
+        normalizedName: clientCheck.normalizedName,
+        availabilityStatus: 'pending_room_context',
+      });
+
+      idempotencyRef.current = null;
+      navigate('/entry/next', { state: { session: createdSession } });
     } catch (err) {
-      setErrorMessage(getFriendlyBackendError(err));
+      setErrorMessage(getFriendlySessionError(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -139,7 +157,7 @@ export function WelcomePage() {
             {isSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Validating name...
+                Starting session...
               </>
             ) : (
               <>
