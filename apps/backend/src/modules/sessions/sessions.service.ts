@@ -35,7 +35,20 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export interface HeartbeatSnapshot extends SanitizedSessionSnapshot {
+export interface SanitizedSessionVerificationInfo {
+  lineId: string | null;
+  stationId: string | null;
+  stationName: string | null;
+  lastVerifiedAt: string | null;
+  graceStartedAt: string | null;
+  graceExpiresAt: string | null;
+}
+
+export interface RestoredSessionSnapshot extends SanitizedSessionSnapshot {
+  verification: SanitizedSessionVerificationInfo;
+}
+
+export interface HeartbeatSnapshot extends RestoredSessionSnapshot {
   lastActivityAt: string;
   serverTime: string;
 }
@@ -56,13 +69,25 @@ export class SessionsService {
     this.revocationService = new SessionRevocationService(repository, logger);
   }
 
-  toSanitizedSnapshot(session: AuthenticatedPassengerSession): SanitizedSessionSnapshot {
+  toSanitizedSnapshot(session: AuthenticatedPassengerSession): RestoredSessionSnapshot {
     return {
       sessionId: session.sessionId,
       displayName: session.displayName,
       status: session.status,
       createdAt: session.createdAt.toISOString(),
       expiresAt: session.expiresAt.toISOString(),
+      verification: {
+        lineId: session.verifiedLineId,
+        stationId: session.verifiedStationId,
+        stationName: session.verifiedStationName,
+        lastVerifiedAt: session.lastVerifiedAt ? session.lastVerifiedAt.toISOString() : null,
+        graceStartedAt: session.locationGraceStartedAt
+          ? session.locationGraceStartedAt.toISOString()
+          : null,
+        graceExpiresAt: session.locationGraceExpiresAt
+          ? session.locationGraceExpiresAt.toISOString()
+          : null,
+      },
     };
   }
 

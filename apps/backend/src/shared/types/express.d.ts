@@ -17,6 +17,14 @@ export interface AuthenticatedPassengerSession {
   lastActivityAt: Date;
   expiresAt: Date;
   violationCount: number;
+  lastVerifiedAt: Date | null;
+  lastClientLocationTimestamp: number | null;
+  consecutiveLocationSuccessCount: number;
+  locationGraceStartedAt: Date | null;
+  locationGraceExpiresAt: Date | null;
+  verifiedLineId: string | null;
+  verifiedStationId: string | null;
+  verifiedStationName: string | null;
 }
 
 declare global {

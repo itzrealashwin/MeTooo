@@ -105,16 +105,77 @@ export function createSessionAuthMiddleware(options: SessionAuthMiddlewareOption
         throw AppError.unauthorized('Session has expired.', 'SESSION_EXPIRED');
       }
 
+      let currentSession = session;
+      const staleAfterMs = options.env.LOCATION_STALE_AFTER_SECONDS * 1000;
+      const gracePeriodMs = options.env.LOCATION_GRACE_PERIOD_SECONDS * 1000;
+
+      // Enforce server-side stale GPS -> LOCATION_UNVERIFIED and grace period expiry.
+      if (
+        currentSession.status === 'ACTIVE' &&
+        currentSession.lastVerifiedAt !== null &&
+        now.getTime() - currentSession.lastVerifiedAt.getTime() >= staleAfterMs
+      ) {
+        const graceExpiresAt = new Date(now.getTime() + gracePeriodMs);
+        const transitioned = await repository.updateLocationVerificationState({
+          sessionId: currentSession.sessionId,
+          nextStatus: 'LOCATION_UNVERIFIED',
+          lastVerifiedAt: currentSession.lastVerifiedAt,
+          consecutiveLocationSuccessCount: 0,
+          locationGraceStartedAt: now,
+          locationGraceExpiresAt: graceExpiresAt,
+          verifiedLineId: currentSession.verifiedLineId,
+          verifiedStationId: currentSession.verifiedStationId,
+          verifiedStationName: currentSession.verifiedStationName,
+        });
+        if (transitioned.updated && transitioned.session) {
+          currentSession = transitioned.session;
+        }
+      }
+
+      if (
+        currentSession.status === 'LOCATION_UNVERIFIED' &&
+        currentSession.locationGraceExpiresAt !== null &&
+        now.getTime() >= currentSession.locationGraceExpiresAt.getTime() &&
+        options.env.LOCATION_REVOKE_ON_GRACE_EXPIRY
+      ) {
+        await repository.updateLocationVerificationState({
+          sessionId: currentSession.sessionId,
+          nextStatus: 'ACCESS_REVOKED',
+          lastVerifiedAt: currentSession.lastVerifiedAt,
+          consecutiveLocationSuccessCount: 0,
+          locationGraceStartedAt: null,
+          locationGraceExpiresAt: null,
+          verifiedLineId: null,
+          verifiedStationId: null,
+          verifiedStationName: null,
+          revokedAt: now,
+          revocationReason: 'LOCATION_GRACE_PERIOD_EXPIRED',
+        });
+        clearSessionCookie(res, options.env);
+        throw AppError.unauthorized(
+          'Location verification grace period expired.',
+          'SESSION_REVOKED',
+        );
+      }
+
       req.passengerSession = {
-        id: session.id,
-        sessionId: session.sessionId,
-        displayName: session.displayName,
-        normalizedDisplayName: session.normalizedDisplayName,
-        status: session.status,
-        createdAt: session.createdAt,
+        id: currentSession.id,
+        sessionId: currentSession.sessionId,
+        displayName: currentSession.displayName,
+        normalizedDisplayName: currentSession.normalizedDisplayName,
+        status: currentSession.status,
+        createdAt: currentSession.createdAt,
         lastActivityAt: now,
-        expiresAt: session.expiresAt,
-        violationCount: session.violationCount,
+        expiresAt: currentSession.expiresAt,
+        violationCount: currentSession.violationCount,
+        lastVerifiedAt: currentSession.lastVerifiedAt,
+        lastClientLocationTimestamp: currentSession.lastClientLocationTimestamp,
+        consecutiveLocationSuccessCount: currentSession.consecutiveLocationSuccessCount,
+        locationGraceStartedAt: currentSession.locationGraceStartedAt,
+        locationGraceExpiresAt: currentSession.locationGraceExpiresAt,
+        verifiedLineId: currentSession.verifiedLineId,
+        verifiedStationId: currentSession.verifiedStationId,
+        verifiedStationName: currentSession.verifiedStationName,
       };
 
       next();

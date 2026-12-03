@@ -72,6 +72,17 @@ const envSchema = z
       .min(60_000)
       .max(7 * 24 * 60 * 60 * 1000)
       .default(24 * 60 * 60 * 1000),
+    METRO_GEOFENCE_ENABLED: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+    LOCATION_MAX_ACCURACY_METERS: z.coerce.number().positive().max(2000).default(150),
+    LOCATION_MAX_AGE_SECONDS: z.coerce.number().int().positive().max(300).default(30),
+    LOCATION_FUTURE_TOLERANCE_SECONDS: z.coerce.number().int().min(0).max(60).default(10),
+    LOCATION_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(20),
+    LOCATION_STALE_AFTER_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+    LOCATION_GRACE_PERIOD_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+    LOCATION_REQUIRED_SUCCESS_COUNT: z.coerce.number().int().min(1).max(5).default(1),
+    LOCATION_EVENT_RETENTION_SECONDS: z.coerce.number().int().min(60).max(604800).default(86400),
+    LOCATION_REVOKE_ON_OUTSIDE_AREA: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+    LOCATION_REVOKE_ON_GRACE_EXPIRY: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   })
   .superRefine((data, ctx) => {
     const isProduction = data.NODE_ENV === 'production';
@@ -102,6 +113,16 @@ const envSchema = z
           message: 'SESSION_COOKIE_SECURE must be true in production',
         });
       }
+
+      const geofenceExplicitFalse =
+        data.METRO_GEOFENCE_ENABLED === false || data.METRO_GEOFENCE_ENABLED === 'false';
+      if (geofenceExplicitFalse) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['METRO_GEOFENCE_ENABLED'],
+          message: 'METRO_GEOFENCE_ENABLED cannot be false in production',
+        });
+      }
     } else if (data.SESSION_HASH_SECRET !== undefined && data.SESSION_HASH_SECRET.length < 16) {
       ctx.addIssue({
         code: 'custom',
@@ -126,6 +147,13 @@ const envSchema = z
       ...data,
       SESSION_COOKIE_SECURE: secureParsed,
       SESSION_HASH_SECRET: data.SESSION_HASH_SECRET || DEV_FALLBACK_SESSION_HASH_SECRET,
+      METRO_GEOFENCE_ENABLED: parseOptionalBoolean(true).parse(data.METRO_GEOFENCE_ENABLED),
+      LOCATION_REVOKE_ON_OUTSIDE_AREA: parseOptionalBoolean(true).parse(
+        data.LOCATION_REVOKE_ON_OUTSIDE_AREA,
+      ),
+      LOCATION_REVOKE_ON_GRACE_EXPIRY: parseOptionalBoolean(true).parse(
+        data.LOCATION_REVOKE_ON_GRACE_EXPIRY,
+      ),
     };
   });
 

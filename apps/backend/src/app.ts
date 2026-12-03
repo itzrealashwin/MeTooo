@@ -9,6 +9,10 @@ import type { AppEnv } from './config/env.js';
 import { createErrorMiddleware } from './middleware/error.middleware.js';
 import { notFoundMiddleware } from './middleware/not-found.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
+import { createAccessRouter } from './modules/access/access.routes.js';
+import type { LocationEventRepository } from './modules/access/location-event.repository.js';
+import type { MetroPresenceVerificationService } from './modules/access/metro-presence-verification.service.js';
+import type { OutsideMetroViolationReporter } from './modules/access/violation-reporter.port.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import type { DatabaseHealthChecker } from './modules/health/health.service.js';
 import type { NicknameAvailabilityPort } from './modules/passenger-entry/nickname-availability.port.js';
@@ -22,11 +26,24 @@ export interface CreateAppOptions {
   checkDb?: DatabaseHealthChecker;
   nicknameAvailabilityPort?: NicknameAvailabilityPort;
   sessionRepository?: SessionRepository;
+  locationEventRepository?: LocationEventRepository;
+  verificationService?: MetroPresenceVerificationService;
+  violationReporter?: OutsideMetroViolationReporter;
   now?: () => Date;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository, now } = options;
+  const {
+    env,
+    logger,
+    checkDb,
+    nicknameAvailabilityPort,
+    sessionRepository,
+    locationEventRepository,
+    verificationService,
+    violationReporter,
+    now,
+  } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -107,6 +124,20 @@ export function createApp(options: CreateAppOptions): Express {
   app.use(`${env.API_PREFIX}/sessions`, sessionsRouter);
   if (env.API_PREFIX !== '/api') {
     app.use('/api/sessions', sessionsRouter);
+  }
+
+  const accessRouter = createAccessRouter({
+    env,
+    logger,
+    sessionRepository,
+    eventRepository: locationEventRepository,
+    verificationService,
+    violationReporter,
+    now,
+  });
+  app.use(`${env.API_PREFIX}/access`, accessRouter);
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api/access', accessRouter);
   }
 
   app.use(notFoundMiddleware);

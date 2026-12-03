@@ -125,6 +125,14 @@ export class InMemorySessionRepository implements SessionRepository {
       suspendedUntil: null,
       revokedAt: null,
       revocationReason: null,
+      lastVerifiedAt: null,
+      lastClientLocationTimestamp: null,
+      consecutiveLocationSuccessCount: 0,
+      locationGraceStartedAt: null,
+      locationGraceExpiresAt: null,
+      verifiedLineId: null,
+      verifiedStationId: null,
+      verifiedStationName: null,
     };
 
     this.sessions.set(input.sessionId, stored);
@@ -187,5 +195,63 @@ export class InMemorySessionRepository implements SessionRepository {
     found.revokedAt = input.revokedAt;
     found.revocationReason = input.reason;
     return { found: true, alreadyRevoked: false };
+  }
+
+  async updateLocationVerificationState(input: {
+    sessionId: string;
+    expectedMinClientTimestamp?: number | null;
+    nextStatus: StoredPassengerSession['status'];
+    lastVerifiedAt: Date | null;
+    lastClientLocationTimestamp?: number | null;
+    consecutiveLocationSuccessCount: number;
+    locationGraceStartedAt: Date | null;
+    locationGraceExpiresAt: Date | null;
+    verifiedLineId: string | null;
+    verifiedStationId: string | null;
+    verifiedStationName: string | null;
+    revokedAt?: Date | null;
+    revocationReason?: string | null;
+  }): Promise<{ updated: boolean; session: StoredPassengerSession | null }> {
+    await Promise.resolve();
+
+    const found = this.sessions.get(input.sessionId);
+    if (
+      !found ||
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED' ||
+      found.status === 'SUSPENDED'
+    ) {
+      return { updated: false, session: found ? { ...found } : null };
+    }
+
+    if (
+      input.expectedMinClientTimestamp !== undefined &&
+      input.expectedMinClientTimestamp !== null &&
+      found.lastClientLocationTimestamp !== null &&
+      input.expectedMinClientTimestamp <= found.lastClientLocationTimestamp
+    ) {
+      return { updated: false, session: { ...found } };
+    }
+
+    found.status = input.nextStatus;
+    found.lastVerifiedAt = input.lastVerifiedAt;
+    if (input.lastClientLocationTimestamp !== undefined) {
+      found.lastClientLocationTimestamp = input.lastClientLocationTimestamp;
+    }
+    found.consecutiveLocationSuccessCount = input.consecutiveLocationSuccessCount;
+    found.locationGraceStartedAt = input.locationGraceStartedAt;
+    found.locationGraceExpiresAt = input.locationGraceExpiresAt;
+    found.verifiedLineId = input.verifiedLineId;
+    found.verifiedStationId = input.verifiedStationId;
+    found.verifiedStationName = input.verifiedStationName;
+    if (input.revokedAt !== undefined) {
+      found.revokedAt = input.revokedAt;
+    }
+    if (input.revocationReason !== undefined) {
+      found.revocationReason = input.revocationReason;
+    }
+
+    return { updated: true, session: { ...found } };
   }
 }

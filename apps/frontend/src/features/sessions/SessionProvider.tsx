@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { env } from '../../config/env';
 import { ApiClientError } from '../../lib/api/client';
+import type { LocationLostResponseData, VerifyLocationResponseData } from '../access/access.api';
 import { SessionContext, type SessionInitStatus } from './session-context';
 import {
   logoutAnonymousSession,
@@ -84,6 +85,8 @@ export function SessionProvider({
   const [initStatus, setInitStatus] = useState<SessionInitStatus>('loading');
   const [lifecycleState, setLifecycleState] = useState<SessionLifecycleState>('NEW');
   const [session, setSessionState] = useState<AnonymousPassengerSession | null>(null);
+  const [lastVerification, setLastVerification] = useState<VerifyLocationResponseData | null>(null);
+  const [lastLocationLost, setLastLocationLost] = useState<LocationLostResponseData | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Monotonic generation invalidates in-flight restore/heartbeat responses after logout or new session.
@@ -103,7 +106,82 @@ export function SessionProvider({
       heartbeatInFlightRef.current = false;
       setSessionState(nextSession);
       setLifecycleState(mapSessionStatusToLifecycle(nextSession.status));
+      setLastVerification(null);
+      setLastLocationLost(null);
       setInitStatus('ready');
+    },
+    [abortActiveRequests],
+  );
+
+  const applyVerificationOutcome = useCallback(
+    (outcome: VerifyLocationResponseData): void => {
+      setLastVerification(outcome);
+      if (outcome.verified) {
+        setLastLocationLost(null);
+      }
+      const nextLifecycle = mapSessionStatusToLifecycle(outcome.sessionStatus);
+
+      if (nextLifecycle === 'ACCESS_REVOKED' || nextLifecycle === 'EXPIRED') {
+        generationRef.current += 1;
+        abortActiveRequests();
+        heartbeatInFlightRef.current = false;
+        setSessionState(null);
+        setLifecycleState(nextLifecycle);
+        return;
+      }
+
+      setSessionState((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: outcome.sessionStatus,
+              verification: {
+                lineId: outcome.lineId,
+                stationId: outcome.stationId,
+                stationName: outcome.stationName,
+                lastVerifiedAt: outcome.lastVerifiedAt,
+                graceStartedAt: outcome.graceStartedAt,
+                graceExpiresAt: outcome.graceExpiresAt,
+              },
+            }
+          : prev,
+      );
+      setLifecycleState(nextLifecycle);
+    },
+    [abortActiveRequests],
+  );
+
+  const applyLocationLostOutcome = useCallback(
+    (outcome: LocationLostResponseData): void => {
+      setLastLocationLost(outcome);
+      const nextLifecycle = mapSessionStatusToLifecycle(outcome.sessionStatus);
+
+      if (nextLifecycle === 'ACCESS_REVOKED' || nextLifecycle === 'EXPIRED') {
+        generationRef.current += 1;
+        abortActiveRequests();
+        heartbeatInFlightRef.current = false;
+        setSessionState(null);
+        setLifecycleState(nextLifecycle);
+        return;
+      }
+
+      setSessionState((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: outcome.sessionStatus,
+              verification: {
+                lineId: prev.verification?.lineId ?? null,
+                stationId: prev.verification?.stationId ?? null,
+                stationName: prev.verification?.stationName ?? null,
+                lastVerifiedAt: prev.verification?.lastVerifiedAt ?? null,
+                graceStartedAt: outcome.graceStartedAt,
+                graceExpiresAt: outcome.graceExpiresAt,
+              },
+            }
+          : prev,
+      );
+      setLifecycleState(nextLifecycle);
     },
     [abortActiveRequests],
   );
@@ -113,6 +191,8 @@ export function SessionProvider({
     abortActiveRequests();
     heartbeatInFlightRef.current = false;
     setSessionState(null);
+    setLastVerification(null);
+    setLastLocationLost(null);
     setLifecycleState('NEW');
   }, [abortActiveRequests]);
 
@@ -223,6 +303,7 @@ export function SessionProvider({
           status: updated.status,
           createdAt: updated.createdAt,
           expiresAt: updated.expiresAt,
+          verification: updated.verification,
         };
         setSessionState(nextSession);
         setLifecycleState(mapSessionStatusToLifecycle(updated.status));
@@ -288,8 +369,12 @@ export function SessionProvider({
         initStatus,
         lifecycleState,
         session,
+        lastVerification,
+        lastLocationLost,
         isLoggingOut,
         setSession,
+        applyVerificationOutcome,
+        applyLocationLostOutcome,
         clearSession,
         resetToNew,
         logout,

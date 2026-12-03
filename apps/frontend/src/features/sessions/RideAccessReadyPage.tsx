@@ -1,21 +1,45 @@
-import { CheckCircle2, LogOut, TrainFront } from 'lucide-react';
+import { CheckCircle2, Clock, LogOut, MapPin, TrainFront } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { usePassengerEntry } from '../../hooks/usePassengerEntry';
 import { usePassengerSession } from '../../hooks/usePassengerSession';
+import { useContinuousLocationCheck } from '../access/useContinuousLocationCheck';
+
+export interface RideAccessReadyPageProps {
+  locationCheckIntervalMs?: number;
+  locationStaleAfterMs?: number;
+}
 
 /**
  * Protected route shell accessible only when the backend confirms `status === 'ACTIVE'`.
  */
-export function RideAccessReadyPage() {
+export function RideAccessReadyPage({
+  locationCheckIntervalMs,
+  locationStaleAfterMs,
+}: RideAccessReadyPageProps) {
   const navigate = useNavigate();
-  const { session, isLoggingOut, logout } = usePassengerSession();
+  const { session, lastVerification, isLoggingOut, logout } = usePassengerSession();
+  const { clearEntry } = usePassengerEntry();
+
+  useContinuousLocationCheck({
+    enabled: Boolean(session && session.status === 'ACTIVE'),
+    checkIntervalMs: locationCheckIntervalMs,
+    staleAfterMs: locationStaleAfterMs,
+  });
 
   const handleLogout = async (): Promise<void> => {
+    clearEntry();
     await logout();
     navigate('/', { replace: true });
   };
+
+  const lineId = lastVerification?.lineId ?? session?.verification?.lineId ?? null;
+  const stationName = lastVerification?.stationName ?? session?.verification?.stationName ?? null;
+  const verificationType = lastVerification?.verificationType ?? null;
+  const lastVerifiedAt =
+    lastVerification?.lastVerifiedAt ?? session?.verification?.lastVerifiedAt ?? null;
 
   return (
     <div className="space-y-4">
@@ -27,7 +51,11 @@ export function RideAccessReadyPage() {
           <div>
             <h1 className="text-base font-semibold text-white">Metro access authorized</h1>
             <p className="mt-1 text-sm leading-relaxed text-slate-300">
-              Your anonymous passenger session is active and verified for Pune Metro features.
+              {verificationType === 'ROUTE_CORRIDOR'
+                ? 'Route corridor verified on Pune Metro.'
+                : stationName
+                  ? `Metro station verified at ${stationName}.`
+                  : 'Your anonymous passenger session is active and verified for Pune Metro features.'}
             </p>
           </div>
         </div>
@@ -49,6 +77,40 @@ export function RideAccessReadyPage() {
             </div>
             <Badge variant="success">ACTIVE</Badge>
           </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
+            <div className="flex items-center gap-2.5">
+              <MapPin className="h-4 w-4 text-sky-400" />
+              <div>
+                <p className="text-sm font-medium text-slate-200">
+                  {stationName ?? (lineId ? `${lineId} Line Corridor` : 'Pune Metro Area')}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {verificationType === 'ROUTE_CORRIDOR'
+                    ? 'Route corridor verified'
+                    : stationName
+                      ? 'Metro station verified'
+                      : 'Presence verified'}
+                </p>
+              </div>
+            </div>
+            {lineId && <Badge variant="neutral">{lineId} LINE</Badge>}
+          </div>
+
+          {lastVerifiedAt && (
+            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-3">
+              <div className="flex items-center gap-2.5">
+                <Clock className="h-4 w-4 text-slate-400" />
+                <div>
+                  <p className="text-sm font-medium text-slate-200">Last verified</p>
+                  <p className="text-xs text-slate-400">
+                    {new Date(lastVerifiedAt).toLocaleTimeString()}
+                  </p>
+                </div>
+              </div>
+              <Badge variant="success">Live check</Badge>
+            </div>
+          )}
         </div>
 
         <div className="mt-4">

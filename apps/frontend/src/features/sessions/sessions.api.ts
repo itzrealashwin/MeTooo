@@ -20,12 +20,22 @@ export type SessionLifecycleState =
   | 'SUSPENDED'
   | 'EXPIRED';
 
+export interface SessionVerificationMetadata {
+  lineId: 'PURPLE' | 'AQUA' | null;
+  stationId: string | null;
+  stationName: string | null;
+  lastVerifiedAt: string | null;
+  graceStartedAt: string | null;
+  graceExpiresAt: string | null;
+}
+
 export interface AnonymousPassengerSession {
   sessionId: string;
   displayName: string;
   status: PassengerSessionStatus;
   createdAt: string;
   expiresAt: string;
+  verification?: SessionVerificationMetadata;
 }
 
 export interface HeartbeatSessionResponse extends AnonymousPassengerSession {
