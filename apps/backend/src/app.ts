@@ -11,15 +11,18 @@ import { notFoundMiddleware } from './middleware/not-found.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import type { DatabaseHealthChecker } from './modules/health/health.service.js';
+import type { NicknameAvailabilityPort } from './modules/passenger-entry/nickname-availability.port.js';
+import { createPassengerEntryRouter } from './modules/passenger-entry/passenger-entry.routes.js';
 
 export interface CreateAppOptions {
   env: AppEnv;
   logger: Logger;
   checkDb?: DatabaseHealthChecker;
+  nicknameAvailabilityPort?: NicknameAvailabilityPort;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb } = options;
+  const { env, logger, checkDb, nicknameAvailabilityPort } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -78,6 +81,13 @@ export function createApp(options: CreateAppOptions): Express {
     createHealthRouter({
       checkDb,
       dbTimeoutMs: env.MONGO_HEALTH_TIMEOUT_MS,
+    }),
+  );
+  app.use(
+    `${env.API_PREFIX}/passenger-entry`,
+    createPassengerEntryRouter({
+      extraProhibitedTermsRaw: env.PROHIBITED_DISPLAY_NAMES,
+      availabilityPort: nicknameAvailabilityPort,
     }),
   );
 
