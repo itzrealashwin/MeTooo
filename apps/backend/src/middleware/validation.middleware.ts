@@ -14,12 +14,12 @@ export function validateRequest(schemas: ValidationSchemas) {
         req.params = schemas.params.parse(req.params) as Request['params'];
       }
       if (schemas.query) {
-        const parsedQuery = schemas.query.parse(req.query) as Request['query'];
+        const parsedQuery = schemas.query.parse(req.query);
         Object.defineProperty(req, 'query', {
           value: parsedQuery,
           enumerable: true,
-          writable: true,
           configurable: true,
+          writable: true,
         });
       }
       if (schemas.body) {

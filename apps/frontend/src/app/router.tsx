@@ -1,6 +1,7 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
 import { HomePage } from '../features/home/HomePage';
+import { JourneyPage } from '../features/journey/JourneyPage';
 import { EntryReadyPage } from '../features/passenger-entry/EntryReadyPage';
 import { WelcomePage } from '../features/passenger-entry/WelcomePage';
 import { LocationReconnectPage } from '../features/sessions/LocationReconnectPage';
@@ -86,6 +87,14 @@ export const router = createBrowserRouter([
         <SessionLifecycleGate bypassRedirect>
           <HomePage />
         </SessionLifecycleGate>
+      </AppShell>
+    ),
+  },
+  {
+    path: '/journey',
+    element: (
+      <AppShell>
+        <JourneyPage />
       </AppShell>
     ),
   },

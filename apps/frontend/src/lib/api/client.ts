@@ -1,6 +1,7 @@
 import axios, { AxiosError, type AxiosInstance } from 'axios';
 import { env } from '../../config/env';
 import type { ApiErrorResponse } from '../../types/api';
+import { getPassengerSession } from '../session/passengerSession';
 
 export class ApiClientError extends Error {
   public readonly statusCode: number;
@@ -75,6 +76,13 @@ export function createApiClient(baseURL: string = env.VITE_API_BASE_URL): AxiosI
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
+  });
+
+  client.interceptors.request.use((config) => {
+    const session = getPassengerSession();
+    config.headers.set('x-passenger-id', session.passengerId);
+    config.headers.set('x-metro-verified', String(session.isMetroVerified));
+    return config;
   });
 
   client.interceptors.response.use(

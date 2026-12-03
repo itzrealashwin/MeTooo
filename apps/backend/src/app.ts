@@ -15,6 +15,11 @@ import type { MetroPresenceVerificationService } from './modules/access/metro-pr
 import type { OutsideMetroViolationReporter } from './modules/access/violation-reporter.port.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 import type { DatabaseHealthChecker } from './modules/health/health.service.js';
+import { createJourneyRouter } from './modules/journey/journey.routes.js';
+import { MongooseJourneyRepository } from './modules/journey/journey.repository.js';
+import { JourneyService } from './modules/journey/journey.service.js';
+import { createMetroRouter } from './modules/metro/metro.routes.js';
+import { MetroService } from './modules/metro/metro.service.js';
 import type { NicknameAvailabilityPort } from './modules/passenger-entry/nickname-availability.port.js';
 import { createPassengerEntryRouter } from './modules/passenger-entry/passenger-entry.routes.js';
 import {
@@ -34,6 +39,20 @@ export interface CreateAppOptions {
   env: AppEnv;
   logger: Logger;
   checkDb?: DatabaseHealthChecker;
+  metroService?: MetroService;
+  journeyService?: JourneyService;
+}
+
+export function createApp(options: CreateAppOptions): Express {
+  const { env, logger, checkDb } = options;
+  const metroService = options.metroService ?? new MetroService();
+  const journeyService =
+    options.journeyService ??
+    new JourneyService({
+      metroService,
+      repository: new MongooseJourneyRepository(),
+      transferTimeoutMinutes: env.TRANSFER_TIMEOUT_MINUTES,
+    });
   nicknameAvailabilityPort?: NicknameAvailabilityPort;
   sessionRepository?: SessionRepository;
   locationEventRepository?: LocationEventRepository;
@@ -217,6 +236,18 @@ export function createApp(options: CreateAppOptions): Express {
     if (env.API_PREFIX !== '/api') {
       app.use('/api/admin', adminBansRouter);
     }
+  const metroRouter = createMetroRouter(metroService);
+  const journeyRouter = createJourneyRouter({
+    journeyService,
+    enableDevTriggers: !isProduction,
+  });
+
+  app.use(`${env.API_PREFIX}/metro`, metroRouter);
+  app.use(`${env.API_PREFIX}/journeys`, journeyRouter);
+
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api/metro', metroRouter);
+    app.use('/api/journeys', journeyRouter);
   }
 
   app.use(notFoundMiddleware);
