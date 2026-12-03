@@ -15,6 +15,14 @@ export interface PassengerSessionDocument extends Document {
   suspendedUntil: Date | null;
   revokedAt: Date | null;
   revocationReason: string | null;
+  lastVerifiedAt: Date | null;
+  lastClientLocationTimestamp: number | null;
+  consecutiveLocationSuccessCount: number;
+  locationGraceStartedAt: Date | null;
+  locationGraceExpiresAt: Date | null;
+  verifiedLineId: string | null;
+  verifiedStationId: string | null;
+  verifiedStationName: string | null;
 }
 
 const passengerSessionSchema = new Schema<PassengerSessionDocument>(
@@ -42,7 +50,15 @@ const passengerSessionSchema = new Schema<PassengerSessionDocument>(
     status: {
       type: String,
       required: true,
-      enum: ['LOCATION_CHECK_PENDING', 'ACTIVE', 'SUSPENDED', 'REVOKED'],
+      enum: [
+        'LOCATION_CHECK_PENDING',
+        'LOCATION_UNVERIFIED',
+        'ACTIVE',
+        'SUSPENDED',
+        'ACCESS_REVOKED',
+        'REVOKED',
+        'EXPIRED',
+      ],
       default: 'LOCATION_CHECK_PENDING',
     },
     createdAt: {
@@ -78,6 +94,40 @@ const passengerSessionSchema = new Schema<PassengerSessionDocument>(
       default: null,
     },
     revocationReason: {
+      type: String,
+      default: null,
+    },
+    lastVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    lastClientLocationTimestamp: {
+      type: Number,
+      default: null,
+    },
+    consecutiveLocationSuccessCount: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    locationGraceStartedAt: {
+      type: Date,
+      default: null,
+    },
+    locationGraceExpiresAt: {
+      type: Date,
+      default: null,
+    },
+    verifiedLineId: {
+      type: String,
+      default: null,
+    },
+    verifiedStationId: {
+      type: String,
+      default: null,
+    },
+    verifiedStationName: {
       type: String,
       default: null,
     },

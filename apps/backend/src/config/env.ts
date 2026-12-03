@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import 'dotenv/config';
 import { z } from 'zod';
 
@@ -31,6 +32,7 @@ const envSchema = z.object({
 });
 const DEV_FALLBACK_SESSION_HASH_SECRET =
   'metooo-local-dev-only-session-hash-secret-do-not-use-in-prod';
+const DEV_FALLBACK_IP_HMAC_SECRET = 'metooo-local-dev-only-ip-hmac-secret-do-not-use-prod';
 
 function parseOptionalBoolean(defaultValue: boolean) {
   return z
@@ -93,12 +95,30 @@ const envSchema = z
     SESSION_COOKIE_SECURE: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
     SESSION_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     SESSION_HASH_SECRET: z.string().trim().optional(),
+    SESSION_IDLE_TIMEOUT_MS: z.coerce.number().int().min(0).default(0),
     IDEMPOTENCY_RETENTION: z.coerce
       .number()
       .int()
       .min(60_000)
       .max(7 * 24 * 60 * 60 * 1000)
       .default(24 * 60 * 60 * 1000),
+    METRO_GEOFENCE_ENABLED: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+    LOCATION_MAX_ACCURACY_METERS: z.coerce.number().positive().max(2000).default(150),
+    LOCATION_MAX_AGE_SECONDS: z.coerce.number().int().positive().max(300).default(30),
+    LOCATION_FUTURE_TOLERANCE_SECONDS: z.coerce.number().int().min(0).max(60).default(10),
+    LOCATION_CHECK_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(300).default(20),
+    LOCATION_STALE_AFTER_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+    LOCATION_GRACE_PERIOD_SECONDS: z.coerce.number().int().min(10).max(900).default(120),
+    LOCATION_REQUIRED_SUCCESS_COUNT: z.coerce.number().int().min(1).max(5).default(1),
+    LOCATION_EVENT_RETENTION_SECONDS: z.coerce.number().int().min(60).max(604800).default(86400),
+    LOCATION_REVOKE_ON_OUTSIDE_AREA: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+    LOCATION_REVOKE_ON_GRACE_EXPIRY: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+    MAX_VIOLATIONS: z.coerce.number().int().min(1).max(20).default(5),
+    VIOLATION_WINDOW_HOURS: z.coerce.number().positive().max(720).default(24),
+    SUSPENSION_DURATION_HOURS: z.coerce.number().positive().max(720).default(24),
+    VIOLATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    IP_HMAC_SECRET: z.string().trim().optional(),
+    ADMIN_API_TOKEN: z.string().trim().optional(),
   })
   .superRefine((data, ctx) => {
     const isProduction = data.NODE_ENV === 'production';
@@ -129,6 +149,28 @@ const envSchema = z
           message: 'SESSION_COOKIE_SECURE must be true in production',
         });
       }
+
+      const geofenceExplicitFalse =
+        data.METRO_GEOFENCE_ENABLED === false || data.METRO_GEOFENCE_ENABLED === 'false';
+      if (geofenceExplicitFalse) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['METRO_GEOFENCE_ENABLED'],
+          message: 'METRO_GEOFENCE_ENABLED cannot be false in production',
+        });
+      }
+
+      if (
+        data.IP_HMAC_SECRET !== undefined &&
+        (data.IP_HMAC_SECRET.length < 32 || data.IP_HMAC_SECRET === DEV_FALLBACK_IP_HMAC_SECRET)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['IP_HMAC_SECRET'],
+          message:
+            'IP_HMAC_SECRET must be at least 32 characters and not use the development fallback in production',
+        });
+      }
     } else if (data.SESSION_HASH_SECRET !== undefined && data.SESSION_HASH_SECRET.length < 16) {
       ctx.addIssue({
         code: 'custom',
@@ -136,15 +178,50 @@ const envSchema = z
         message: 'SESSION_HASH_SECRET must be at least 16 characters when specified',
       });
     }
+
+    if (
+      data.ADMIN_API_TOKEN !== undefined &&
+      data.ADMIN_API_TOKEN.length > 0 &&
+      data.ADMIN_API_TOKEN.length < 16
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_API_TOKEN'],
+        message: 'ADMIN_API_TOKEN must be at least 16 characters when specified',
+      });
+    }
+
+    if (data.SESSION_IDLE_TIMEOUT_MS > 0 && data.SESSION_IDLE_TIMEOUT_MS < 60_000) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_IDLE_TIMEOUT_MS'],
+        message: 'SESSION_IDLE_TIMEOUT_MS must be 0 (disabled) or at least 60000 ms',
+      });
+    }
   })
   .transform((data) => {
     const defaultSecure = data.NODE_ENV === 'production';
     const secureParsed = parseOptionalBoolean(defaultSecure).parse(data.SESSION_COOKIE_SECURE);
 
+    const resolvedSessionSecret = data.SESSION_HASH_SECRET || DEV_FALLBACK_SESSION_HASH_SECRET;
+    const resolvedIpHmacSecret =
+      data.IP_HMAC_SECRET ||
+      (data.NODE_ENV === 'production'
+        ? createHmac('sha256', resolvedSessionSecret).update('metooo:ip-hmac-key:v1').digest('hex')
+        : DEV_FALLBACK_IP_HMAC_SECRET);
+
     return {
       ...data,
       SESSION_COOKIE_SECURE: secureParsed,
-      SESSION_HASH_SECRET: data.SESSION_HASH_SECRET || DEV_FALLBACK_SESSION_HASH_SECRET,
+      SESSION_HASH_SECRET: resolvedSessionSecret,
+      METRO_GEOFENCE_ENABLED: parseOptionalBoolean(true).parse(data.METRO_GEOFENCE_ENABLED),
+      LOCATION_REVOKE_ON_OUTSIDE_AREA: parseOptionalBoolean(true).parse(
+        data.LOCATION_REVOKE_ON_OUTSIDE_AREA,
+      ),
+      LOCATION_REVOKE_ON_GRACE_EXPIRY: parseOptionalBoolean(true).parse(
+        data.LOCATION_REVOKE_ON_GRACE_EXPIRY,
+      ),
+      IP_HMAC_SECRET: resolvedIpHmacSecret,
     };
   });
 

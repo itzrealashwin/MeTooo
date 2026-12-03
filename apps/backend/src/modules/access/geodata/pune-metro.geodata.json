@@ -1,0 +1,344 @@
+{
+  "metadata": {
+    "city": "Pune",
+    "system": "Pune Metro Rail",
+    "retrievedAt": "2026-12-03",
+    "coordinateStandard": "WGS84",
+    "geoJsonOrder": "[longitude, latitude]",
+    "sources": [
+      "https://www.punemetrorail.org/",
+      "https://en.wikipedia.org/wiki/Purple_Line_(Pune_Metro)",
+      "https://en.wikipedia.org/wiki/Aqua_Line_(Pune_Metro)",
+      "https://mapcarta.com/",
+      "https://bharatmetrolocator.com/"
+    ]
+  },
+  "lines": [
+    {
+      "lineId": "PURPLE",
+      "name": "Purple Line",
+      "corridorDescription": "PCMC Bhavan to Swargate"
+    },
+    {
+      "lineId": "AQUA",
+      "name": "Aqua Line",
+      "corridorDescription": "Vanaz to Ramwadi"
+    }
+  ],
+  "stations": [
+    {
+      "stationId": "purple-pcmc-bhavan",
+      "name": "PCMC Bhavan",
+      "lineId": "PURPLE",
+      "latitude": 18.6274,
+      "longitude": 73.8132,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-sant-tukaram-nagar",
+      "name": "Sant Tukaram Nagar",
+      "lineId": "PURPLE",
+      "latitude": 18.6185,
+      "longitude": 73.8153,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-bhosari",
+      "name": "Bhosari (Nashik Phata)",
+      "lineId": "PURPLE",
+      "latitude": 18.6102,
+      "longitude": 73.8194,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-kasarwadi",
+      "name": "Kasarwadi",
+      "lineId": "PURPLE",
+      "latitude": 18.5956,
+      "longitude": 73.821,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-phugewadi",
+      "name": "Phugewadi",
+      "lineId": "PURPLE",
+      "latitude": 18.5833,
+      "longitude": 73.8252,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-dapodi",
+      "name": "Dapodi",
+      "lineId": "PURPLE",
+      "latitude": 18.5684,
+      "longitude": 73.834,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-bopodi",
+      "name": "Bopodi",
+      "lineId": "PURPLE",
+      "latitude": 18.5571,
+      "longitude": 73.8403,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-khadki",
+      "name": "Khadki",
+      "lineId": "PURPLE",
+      "latitude": 18.545,
+      "longitude": 73.8472,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-range-hills",
+      "name": "Range Hills",
+      "lineId": "PURPLE",
+      "latitude": 18.5375,
+      "longitude": 73.851,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-shivaji-nagar",
+      "name": "Shivaji Nagar",
+      "lineId": "PURPLE",
+      "latitude": 18.5312,
+      "longitude": 73.854,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-district-court",
+      "name": "District Court",
+      "lineId": "PURPLE",
+      "latitude": 18.5267,
+      "longitude": 73.8576,
+      "radiusMeters": 275,
+      "active": true
+    },
+    {
+      "stationId": "purple-kasba-peth-mandai",
+      "name": "Kasba Peth - Mandai",
+      "lineId": "PURPLE",
+      "latitude": 18.512,
+      "longitude": 73.856,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "purple-swargate",
+      "name": "Swargate",
+      "lineId": "PURPLE",
+      "latitude": 18.5009,
+      "longitude": 73.857,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-vanaz",
+      "name": "Vanaz",
+      "lineId": "AQUA",
+      "latitude": 18.5071,
+      "longitude": 73.80527,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-anand-nagar",
+      "name": "Anand Nagar",
+      "lineId": "AQUA",
+      "latitude": 18.50961,
+      "longitude": 73.81408,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-ideal-colony",
+      "name": "Ideal Colony",
+      "lineId": "AQUA",
+      "latitude": 18.50828,
+      "longitude": 73.82231,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-nal-stop",
+      "name": "Nal Stop",
+      "lineId": "AQUA",
+      "latitude": 18.50734,
+      "longitude": 73.82875,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-garware-college",
+      "name": "Garware College",
+      "lineId": "AQUA",
+      "latitude": 18.51201,
+      "longitude": 73.83804,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-deccan-gymkhana",
+      "name": "Deccan Gymkhana",
+      "lineId": "AQUA",
+      "latitude": 18.51819,
+      "longitude": 73.844,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-chhatrapati-sambhaji-udyan",
+      "name": "Chhatrapati Sambhaji Udyan",
+      "lineId": "AQUA",
+      "latitude": 18.52014,
+      "longitude": 73.84761,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-pmc",
+      "name": "PMC",
+      "lineId": "AQUA",
+      "latitude": 18.52154,
+      "longitude": 73.85342,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-district-court",
+      "name": "District Court",
+      "lineId": "AQUA",
+      "latitude": 18.5267,
+      "longitude": 73.8576,
+      "radiusMeters": 275,
+      "active": true
+    },
+    {
+      "stationId": "aqua-mangalwar-peth",
+      "name": "Mangalwar Peth",
+      "lineId": "AQUA",
+      "latitude": 18.53001,
+      "longitude": 73.86521,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-pune-railway-station",
+      "name": "Pune Railway Station",
+      "lineId": "AQUA",
+      "latitude": 18.52969,
+      "longitude": 73.87256,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-ruby-hall-clinic",
+      "name": "Ruby Hall Clinic",
+      "lineId": "AQUA",
+      "latitude": 18.53038,
+      "longitude": 73.87666,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-bund-garden",
+      "name": "Bund Garden",
+      "lineId": "AQUA",
+      "latitude": 18.54079,
+      "longitude": 73.88358,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-yerwada",
+      "name": "Yerwada",
+      "lineId": "AQUA",
+      "latitude": 18.54569,
+      "longitude": 73.88703,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-kalyani-nagar",
+      "name": "Kalyani Nagar",
+      "lineId": "AQUA",
+      "latitude": 18.54392,
+      "longitude": 73.9057,
+      "radiusMeters": 250,
+      "active": true
+    },
+    {
+      "stationId": "aqua-ramwadi",
+      "name": "Ramwadi",
+      "lineId": "AQUA",
+      "latitude": 18.55714,
+      "longitude": 73.90968,
+      "radiusMeters": 250,
+      "active": true
+    }
+  ],
+  "corridors": [
+    {
+      "corridorId": "purple-line-corridor",
+      "lineId": "PURPLE",
+      "active": true,
+      "bufferMeters": 300,
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [73.8132, 18.6274],
+          [73.8153, 18.6185],
+          [73.8194, 18.6102],
+          [73.821, 18.5956],
+          [73.8252, 18.5833],
+          [73.834, 18.5684],
+          [73.8403, 18.5571],
+          [73.8472, 18.545],
+          [73.851, 18.5375],
+          [73.854, 18.5312],
+          [73.8576, 18.5267],
+          [73.856, 18.512],
+          [73.857, 18.5009]
+        ]
+      }
+    },
+    {
+      "corridorId": "aqua-line-corridor",
+      "lineId": "AQUA",
+      "active": true,
+      "bufferMeters": 300,
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [73.80527, 18.5071],
+          [73.81408, 18.50961],
+          [73.82231, 18.50828],
+          [73.82875, 18.50734],
+          [73.83804, 18.51201],
+          [73.844, 18.51819],
+          [73.84761, 18.52014],
+          [73.85342, 18.52154],
+          [73.8576, 18.5267],
+          [73.86521, 18.53001],
+          [73.87256, 18.52969],
+          [73.87666, 18.53038],
+          [73.88358, 18.54079],
+          [73.88703, 18.54569],
+          [73.9057, 18.54392],
+          [73.90968, 18.55714]
+        ]
+      }
+    }
+  ]
+}

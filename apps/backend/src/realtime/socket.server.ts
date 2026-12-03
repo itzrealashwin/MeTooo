@@ -12,6 +12,7 @@ import type {
 export interface SocketServerOptions {
   httpServer: HttpServer;
   corsOrigin: string;
+  allowDevLanOrigins?: boolean;
   logger: Logger;
   journeyService?: JourneyService;
 }
@@ -154,10 +155,10 @@ function registerSocketHandlers(
 }
 
 export function createSocketServer(options: SocketServerOptions): SocketIOServer {
-  const { httpServer, corsOrigin, logger, journeyService } = options;
+  const { httpServer, corsOrigin, , logger } = options;
 
   const io = new SocketIOServer(httpServer, {
-    cors: createCorsOptions(corsOrigin),
+    cors: createCorsOptions(corsOrigin, { allowDevLanOrigins }),
     transports: ['websocket', 'polling'],
     pingInterval: 25_000,
     pingTimeout: 20_000,

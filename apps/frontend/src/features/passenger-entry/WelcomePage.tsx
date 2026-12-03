@@ -10,6 +10,23 @@ import { ApiClientError } from '../../lib/api/client';
 import { createAnonymousSession } from '../sessions/sessions.api';
 import { DISPLAY_NAME_RULES, validateDisplayName } from './display-name';
 
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+    bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  return `metooo-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+}
+
 function getFriendlySessionError(error: unknown): string {
   if (error instanceof ApiClientError) {
     if (error.statusCode >= 500) {
@@ -27,7 +44,7 @@ function getFriendlySessionError(error: unknown): string {
 export function WelcomePage() {
   const navigate = useNavigate();
   const { entry, setEntry } = usePassengerEntry();
-  const { session, setSession } = usePassengerSession();
+  const { session, setSession, applySuspensionError } = usePassengerSession();
 
   const [rawName, setRawName] = useState(session?.displayName ?? entry?.displayName ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -43,7 +60,7 @@ export function WelcomePage() {
       return idempotencyRef.current.key;
     }
 
-    const nextKey = crypto.randomUUID();
+    const nextKey = generateIdempotencyKey();
     idempotencyRef.current = { displayName, key: nextKey };
     return nextKey;
   };
@@ -84,6 +101,10 @@ export function WelcomePage() {
       idempotencyRef.current = null;
       navigate('/entry/next', { state: { session: createdSession } });
     } catch (err) {
+      if (applySuspensionError(err)) {
+        navigate('/session/suspended', { replace: true });
+        return;
+      }
       setErrorMessage(getFriendlySessionError(err));
     } finally {
       setIsSubmitting(false);

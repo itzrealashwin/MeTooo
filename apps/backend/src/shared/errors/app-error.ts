@@ -3,6 +3,7 @@ export class AppError extends Error {
   public readonly code: string;
   public readonly details?: unknown;
   public readonly isOperational: boolean;
+  public readonly exposeDetails: boolean;
 
   constructor(options: {
     statusCode: number;
@@ -10,6 +11,7 @@ export class AppError extends Error {
     message: string;
     details?: unknown;
     isOperational?: boolean;
+    exposeDetails?: boolean;
   }) {
     super(options.message);
     this.name = 'AppError';
@@ -17,6 +19,7 @@ export class AppError extends Error {
     this.code = options.code;
     this.details = options.details;
     this.isOperational = options.isOperational ?? true;
+    this.exposeDetails = options.exposeDetails ?? false;
     Error.captureStackTrace(this, this.constructor);
   }
 
@@ -24,12 +27,21 @@ export class AppError extends Error {
     return new AppError({ statusCode: 400, code, message, details });
   }
 
-  static unauthorized(message = 'Authentication required', code = 'UNAUTHORIZED'): AppError {
-    return new AppError({ statusCode: 401, code, message });
+  static unauthorized(
+    message = 'Authentication required',
+    code = 'UNAUTHORIZED',
+    details?: unknown,
+  ): AppError {
+    return new AppError({ statusCode: 401, code, message, details });
   }
 
-  static forbidden(message = 'Access forbidden', code = 'FORBIDDEN'): AppError {
-    return new AppError({ statusCode: 403, code, message });
+  static forbidden(
+    message = 'Access forbidden',
+    code = 'FORBIDDEN',
+    details?: unknown,
+    exposeDetails = false,
+  ): AppError {
+    return new AppError({ statusCode: 403, code, message, details, exposeDetails });
   }
 
   static notFound(message = 'Resource not found', code = 'NOT_FOUND'): AppError {

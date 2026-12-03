@@ -22,6 +22,14 @@ export interface StoredPassengerSession {
   suspendedUntil: Date | null;
   revokedAt: Date | null;
   revocationReason: string | null;
+  lastVerifiedAt: Date | null;
+  lastClientLocationTimestamp: number | null;
+  consecutiveLocationSuccessCount: number;
+  locationGraceStartedAt: Date | null;
+  locationGraceExpiresAt: Date | null;
+  verifiedLineId: string | null;
+  verifiedStationId: string | null;
+  verifiedStationName: string | null;
 }
 
 export interface CreatePassengerSessionInput {
@@ -82,7 +90,44 @@ export interface SessionRepository {
 
   findSessionBySessionId(sessionId: string): Promise<StoredPassengerSession | null>;
 
-  touchSessionActivity(sessionId: string, activityAt: Date): Promise<void>;
+  touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean>;
+
+  markSessionExpired(sessionId: string): Promise<void>;
+
+  revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }>;
+
+  updateLocationVerificationState(input: {
+    sessionId: string;
+    expectedMinClientTimestamp?: number | null;
+    nextStatus: PassengerSessionStatus;
+    lastVerifiedAt: Date | null;
+    lastClientLocationTimestamp?: number | null;
+    consecutiveLocationSuccessCount: number;
+    locationGraceStartedAt: Date | null;
+    locationGraceExpiresAt: Date | null;
+    verifiedLineId: string | null;
+    verifiedStationId: string | null;
+    verifiedStationName: string | null;
+    revokedAt?: Date | null;
+    revocationReason?: string | null;
+  }): Promise<{ updated: boolean; session: StoredPassengerSession | null }>;
+
+  updateViolationCount(sessionId: string, violationCount: number): Promise<void>;
+
+  suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void>;
+
+  clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: PassengerSessionStatus;
+  }): Promise<void>;
 }
 
 function isDuplicateKeyError(err: unknown): boolean {
@@ -260,6 +305,14 @@ export class MongooseSessionRepository implements SessionRepository {
       suspendedUntil: created.suspendedUntil,
       revokedAt: created.revokedAt,
       revocationReason: created.revocationReason,
+      lastVerifiedAt: created.lastVerifiedAt,
+      lastClientLocationTimestamp: created.lastClientLocationTimestamp,
+      consecutiveLocationSuccessCount: created.consecutiveLocationSuccessCount,
+      locationGraceStartedAt: created.locationGraceStartedAt,
+      locationGraceExpiresAt: created.locationGraceExpiresAt,
+      verifiedLineId: created.verifiedLineId,
+      verifiedStationId: created.verifiedStationId,
+      verifiedStationName: created.verifiedStationName,
     };
   }
 
@@ -289,14 +342,226 @@ export class MongooseSessionRepository implements SessionRepository {
       suspendedUntil: doc.suspendedUntil,
       revokedAt: doc.revokedAt,
       revocationReason: doc.revocationReason,
+      lastVerifiedAt: doc.lastVerifiedAt ?? null,
+      lastClientLocationTimestamp: doc.lastClientLocationTimestamp ?? null,
+      consecutiveLocationSuccessCount: doc.consecutiveLocationSuccessCount ?? 0,
+      locationGraceStartedAt: doc.locationGraceStartedAt ?? null,
+      locationGraceExpiresAt: doc.locationGraceExpiresAt ?? null,
+      verifiedLineId: doc.verifiedLineId ?? null,
+      verifiedStationId: doc.verifiedStationId ?? null,
+      verifiedStationName: doc.verifiedStationName ?? null,
     };
   }
 
-  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<void> {
+  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean> {
+    if (mongoose.connection.readyState !== 1) {
+      return false;
+    }
+
+    const result = await PassengerSessionModel.updateOne(
+      {
+        sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED', 'SUSPENDED'] },
+        revokedAt: null,
+        expiresAt: { $gt: activityAt },
+      },
+      { $set: { lastActivityAt: activityAt } },
+    );
+
+    return result.matchedCount > 0;
+  }
+
+  async markSessionExpired(sessionId: string): Promise<void> {
     if (mongoose.connection.readyState !== 1) {
       return;
     }
 
-    await PassengerSessionModel.updateOne({ sessionId }, { $set: { lastActivityAt: activityAt } });
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED'] },
+      },
+      { $set: { status: 'EXPIRED' } },
+    );
+  }
+
+  async revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }> {
+    assertDatabaseConnected();
+
+    const updated = await PassengerSessionModel.findOneAndUpdate(
+      {
+        sessionId: input.sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED'] },
+      },
+      {
+        $set: {
+          status: 'ACCESS_REVOKED',
+          revokedAt: input.revokedAt,
+          revocationReason: input.reason,
+        },
+      },
+      { new: true },
+    ).lean();
+
+    if (updated) {
+      return { found: true, alreadyRevoked: false };
+    }
+
+    const existing = await PassengerSessionModel.findOne({ sessionId: input.sessionId }).lean();
+    if (!existing) {
+      return { found: false, alreadyRevoked: false };
+    }
+
+    return { found: true, alreadyRevoked: true };
+  }
+
+  async updateLocationVerificationState(input: {
+    sessionId: string;
+    expectedMinClientTimestamp?: number | null;
+    nextStatus: PassengerSessionStatus;
+    lastVerifiedAt: Date | null;
+    lastClientLocationTimestamp?: number | null;
+    consecutiveLocationSuccessCount: number;
+    locationGraceStartedAt: Date | null;
+    locationGraceExpiresAt: Date | null;
+    verifiedLineId: string | null;
+    verifiedStationId: string | null;
+    verifiedStationName: string | null;
+    revokedAt?: Date | null;
+    revocationReason?: string | null;
+  }): Promise<{ updated: boolean; session: StoredPassengerSession | null }> {
+    assertDatabaseConnected();
+
+    const filter: Record<string, unknown> = {
+      sessionId: input.sessionId,
+      status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED', 'SUSPENDED'] },
+    };
+
+    if (
+      input.expectedMinClientTimestamp !== undefined &&
+      input.expectedMinClientTimestamp !== null
+    ) {
+      filter.$or = [
+        { lastClientLocationTimestamp: null },
+        { lastClientLocationTimestamp: { $lt: input.expectedMinClientTimestamp } },
+      ];
+    }
+
+    const updateSet: Record<string, unknown> = {
+      status: input.nextStatus,
+      lastVerifiedAt: input.lastVerifiedAt,
+      consecutiveLocationSuccessCount: input.consecutiveLocationSuccessCount,
+      locationGraceStartedAt: input.locationGraceStartedAt,
+      locationGraceExpiresAt: input.locationGraceExpiresAt,
+      verifiedLineId: input.verifiedLineId,
+      verifiedStationId: input.verifiedStationId,
+      verifiedStationName: input.verifiedStationName,
+    };
+
+    if (input.lastClientLocationTimestamp !== undefined) {
+      updateSet.lastClientLocationTimestamp = input.lastClientLocationTimestamp;
+    }
+    if (input.revokedAt !== undefined) {
+      updateSet.revokedAt = input.revokedAt;
+    }
+    if (input.revocationReason !== undefined) {
+      updateSet.revocationReason = input.revocationReason;
+    }
+
+    const updated = await PassengerSessionModel.findOneAndUpdate(
+      filter,
+      { $set: updateSet },
+      { new: true },
+    ).lean();
+
+    if (!updated) {
+      const current = await this.findSessionBySessionId(input.sessionId);
+      return { updated: false, session: current };
+    }
+
+    return {
+      updated: true,
+      session: {
+        id: String(updated._id),
+        sessionId: updated.sessionId,
+        sessionSecretHash: '',
+        displayName: updated.displayName,
+        normalizedDisplayName: updated.normalizedDisplayName,
+        status: updated.status,
+        createdAt: updated.createdAt,
+        lastActivityAt: updated.lastActivityAt,
+        expiresAt: updated.expiresAt,
+        displayNameChangedAt: updated.displayNameChangedAt,
+        violationCount: updated.violationCount,
+        suspendedUntil: updated.suspendedUntil,
+        revokedAt: updated.revokedAt,
+        revocationReason: updated.revocationReason,
+        lastVerifiedAt: updated.lastVerifiedAt ?? null,
+        lastClientLocationTimestamp: updated.lastClientLocationTimestamp ?? null,
+        consecutiveLocationSuccessCount: updated.consecutiveLocationSuccessCount ?? 0,
+        locationGraceStartedAt: updated.locationGraceStartedAt ?? null,
+        locationGraceExpiresAt: updated.locationGraceExpiresAt ?? null,
+        verifiedLineId: updated.verifiedLineId ?? null,
+        verifiedStationId: updated.verifiedStationId ?? null,
+        verifiedStationName: updated.verifiedStationName ?? null,
+      },
+    };
+  }
+
+  async updateViolationCount(sessionId: string, violationCount: number): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne({ sessionId }, { $set: { violationCount } });
+  }
+
+  async suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId: input.sessionId,
+        status: { $nin: ['ACCESS_REVOKED', 'REVOKED', 'EXPIRED'] },
+      },
+      {
+        $set: {
+          status: 'SUSPENDED',
+          suspendedUntil: input.suspendedUntil,
+          violationCount: input.violationCount,
+          locationGraceStartedAt: null,
+          locationGraceExpiresAt: null,
+          verifiedLineId: null,
+          verifiedStationId: null,
+          verifiedStationName: null,
+        },
+      },
+    );
+  }
+
+  async clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: PassengerSessionStatus;
+  }): Promise<void> {
+    assertDatabaseConnected();
+
+    await PassengerSessionModel.updateOne(
+      {
+        sessionId: input.sessionId,
+        status: 'SUSPENDED',
+      },
+      {
+        $set: {
+          status: input.nextStatus,
+          suspendedUntil: null,
+        },
+      },
+    );
   }
 }

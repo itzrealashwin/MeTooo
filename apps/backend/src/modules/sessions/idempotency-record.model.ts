@@ -28,7 +28,15 @@ const responseSnapshotSchema = new Schema<SanitizedSessionSnapshot>(
     status: {
       type: String,
       required: true,
-      enum: ['LOCATION_CHECK_PENDING', 'ACTIVE', 'SUSPENDED', 'REVOKED'],
+      enum: [
+        'LOCATION_CHECK_PENDING',
+        'LOCATION_UNVERIFIED',
+        'ACTIVE',
+        'SUSPENDED',
+        'ACCESS_REVOKED',
+        'REVOKED',
+        'EXPIRED',
+      ],
     },
     createdAt: { type: String, required: true },
     expiresAt: { type: String, required: true },

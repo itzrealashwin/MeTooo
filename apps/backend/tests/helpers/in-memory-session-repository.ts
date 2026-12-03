@@ -125,6 +125,14 @@ export class InMemorySessionRepository implements SessionRepository {
       suspendedUntil: null,
       revokedAt: null,
       revocationReason: null,
+      lastVerifiedAt: null,
+      lastClientLocationTimestamp: null,
+      consecutiveLocationSuccessCount: 0,
+      locationGraceStartedAt: null,
+      locationGraceExpiresAt: null,
+      verifiedLineId: null,
+      verifiedStationId: null,
+      verifiedStationName: null,
     };
 
     this.sessions.set(input.sessionId, stored);
@@ -136,10 +144,163 @@ export class InMemorySessionRepository implements SessionRepository {
     return found ? { ...found } : null;
   }
 
-  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<void> {
+  async touchSessionActivity(sessionId: string, activityAt: Date): Promise<boolean> {
+    // Yield a microtask so concurrent heartbeat + logout tests can interleave.
+    await Promise.resolve();
+
+    const found = this.sessions.get(sessionId);
+    if (
+      !found ||
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED' ||
+      found.status === 'SUSPENDED' ||
+      found.revokedAt !== null ||
+      found.expiresAt.getTime() <= activityAt.getTime()
+    ) {
+      return false;
+    }
+
+    found.lastActivityAt = activityAt;
+    return true;
+  }
+
+  async markSessionExpired(sessionId: string): Promise<void> {
+    const found = this.sessions.get(sessionId);
+    if (
+      found &&
+      found.status !== 'ACCESS_REVOKED' &&
+      found.status !== 'REVOKED' &&
+      found.status !== 'EXPIRED'
+    ) {
+      found.status = 'EXPIRED';
+    }
+  }
+
+  async revokeSession(input: {
+    sessionId: string;
+    reason: string;
+    revokedAt: Date;
+  }): Promise<{ found: boolean; alreadyRevoked: boolean }> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found) {
+      return { found: false, alreadyRevoked: false };
+    }
+
+    if (found.status === 'ACCESS_REVOKED' || found.status === 'REVOKED') {
+      return { found: true, alreadyRevoked: true };
+    }
+
+    found.status = 'ACCESS_REVOKED';
+    found.revokedAt = input.revokedAt;
+    found.revocationReason = input.reason;
+    return { found: true, alreadyRevoked: false };
+  }
+
+  async updateLocationVerificationState(input: {
+    sessionId: string;
+    expectedMinClientTimestamp?: number | null;
+    nextStatus: StoredPassengerSession['status'];
+    lastVerifiedAt: Date | null;
+    lastClientLocationTimestamp?: number | null;
+    consecutiveLocationSuccessCount: number;
+    locationGraceStartedAt: Date | null;
+    locationGraceExpiresAt: Date | null;
+    verifiedLineId: string | null;
+    verifiedStationId: string | null;
+    verifiedStationName: string | null;
+    revokedAt?: Date | null;
+    revocationReason?: string | null;
+  }): Promise<{ updated: boolean; session: StoredPassengerSession | null }> {
+    await Promise.resolve();
+
+    const found = this.sessions.get(input.sessionId);
+    if (
+      !found ||
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED' ||
+      found.status === 'SUSPENDED'
+    ) {
+      return { updated: false, session: found ? { ...found } : null };
+    }
+
+    if (
+      input.expectedMinClientTimestamp !== undefined &&
+      input.expectedMinClientTimestamp !== null &&
+      found.lastClientLocationTimestamp !== null &&
+      input.expectedMinClientTimestamp <= found.lastClientLocationTimestamp
+    ) {
+      return { updated: false, session: { ...found } };
+    }
+
+    found.status = input.nextStatus;
+    found.lastVerifiedAt = input.lastVerifiedAt;
+    if (input.lastClientLocationTimestamp !== undefined) {
+      found.lastClientLocationTimestamp = input.lastClientLocationTimestamp;
+    }
+    found.consecutiveLocationSuccessCount = input.consecutiveLocationSuccessCount;
+    found.locationGraceStartedAt = input.locationGraceStartedAt;
+    found.locationGraceExpiresAt = input.locationGraceExpiresAt;
+    found.verifiedLineId = input.verifiedLineId;
+    found.verifiedStationId = input.verifiedStationId;
+    found.verifiedStationName = input.verifiedStationName;
+    if (input.revokedAt !== undefined) {
+      found.revokedAt = input.revokedAt;
+    }
+    if (input.revocationReason !== undefined) {
+      found.revocationReason = input.revocationReason;
+    }
+
+    return { updated: true, session: { ...found } };
+  }
+
+  async updateViolationCount(sessionId: string, violationCount: number): Promise<void> {
     const found = this.sessions.get(sessionId);
     if (found) {
-      found.lastActivityAt = activityAt;
+      found.violationCount = violationCount;
     }
+  }
+
+  async suspendSession(input: {
+    sessionId: string;
+    suspendedUntil: Date;
+    violationCount: number;
+  }): Promise<void> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found) {
+      return;
+    }
+    if (
+      found.status === 'ACCESS_REVOKED' ||
+      found.status === 'REVOKED' ||
+      found.status === 'EXPIRED'
+    ) {
+      return;
+    }
+
+    found.status = 'SUSPENDED';
+    found.suspendedUntil = input.suspendedUntil;
+    found.violationCount = input.violationCount;
+    found.consecutiveLocationSuccessCount = 0;
+    found.lastVerifiedAt = null;
+    found.locationGraceStartedAt = null;
+    found.locationGraceExpiresAt = null;
+    found.verifiedLineId = null;
+    found.verifiedStationId = null;
+    found.verifiedStationName = null;
+  }
+
+  async clearSessionSuspension(input: {
+    sessionId: string;
+    nextStatus: StoredPassengerSession['status'];
+  }): Promise<void> {
+    const found = this.sessions.get(input.sessionId);
+    if (!found || found.status !== 'SUSPENDED') {
+      return;
+    }
+
+    found.status = input.nextStatus;
+    found.suspendedUntil = null;
   }
 }

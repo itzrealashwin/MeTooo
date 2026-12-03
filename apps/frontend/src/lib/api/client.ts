@@ -7,13 +7,21 @@ export class ApiClientError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
   public readonly requestId?: string;
+  public readonly details?: unknown;
 
-  constructor(options: { message: string; statusCode: number; code: string; requestId?: string }) {
+  constructor(options: {
+    message: string;
+    statusCode: number;
+    code: string;
+    requestId?: string;
+    details?: unknown;
+  }) {
     super(options.message);
     this.name = 'ApiClientError';
     this.statusCode = options.statusCode;
     this.code = options.code;
     this.requestId = options.requestId;
+    this.details = options.details;
   }
 }
 
@@ -33,6 +41,7 @@ export function normalizeApiError(error: unknown): ApiClientError {
         statusCode: response.status,
         code: apiError?.code ?? 'HTTP_ERROR',
         requestId: response.data?.meta?.requestId,
+        details: apiError?.details,
       });
     }
 

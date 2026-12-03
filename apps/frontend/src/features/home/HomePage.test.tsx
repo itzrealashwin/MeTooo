@@ -3,7 +3,9 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app/App';
+import { ApiClientError } from '../../lib/api/client';
 import * as healthApi from '../../lib/api/health';
+import * as sessionsApi from '../sessions/sessions.api';
 import { HomePage } from './HomePage';
 
 afterEach(() => {
@@ -27,34 +29,21 @@ function renderHomePage() {
 }
 
 describe('Metooo frontend foundation', () => {
-  it('renders the application shell and Metooo branding', () => {
-    vi.spyOn(healthApi, 'fetchLivenessHealth').mockResolvedValue({
-      success: true,
-      message: 'Backend process is alive',
-      data: {
-        status: 'ok',
-        service: 'metooo-backend',
-        uptimeSeconds: 10,
-        timestamp: '2026-01-01T00:00:00.000Z',
-      },
-      meta: {
-        requestId: 'req-live',
-        timestamp: '2026-01-01T00:00:00.000Z',
-      },
-    });
-
-    vi.spyOn(healthApi, 'fetchReadinessHealth').mockResolvedValue({
-      backendReachable: true,
-      databaseReady: true,
-      latencyMs: 4,
-      statusMessage: 'Backend is ready to serve requests',
-      requestId: 'req-ready',
-    });
+  it('renders the application shell and Metooo branding', async () => {
+    vi.spyOn(sessionsApi, 'restoreAnonymousSession').mockRejectedValue(
+      new ApiClientError({
+        message: 'Session cookie is missing.',
+        statusCode: 401,
+        code: 'SESSION_MISSING',
+      }),
+    );
 
     render(<App />);
 
+    await waitFor(() => {
+      expect(screen.getByText('Welcome aboard Pune Metro')).toBeInTheDocument();
+    });
     expect(screen.getByText('Metooo')).toBeInTheDocument();
-    expect(screen.getByText('Welcome aboard Pune Metro')).toBeInTheDocument();
   });
 
   it('displays reachable backend and ready MongoDB status, and supports refresh', async () => {

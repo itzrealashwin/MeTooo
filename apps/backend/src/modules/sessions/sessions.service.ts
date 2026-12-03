@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { AppEnv } from '../../config/env.js';
 import { AppError } from '../../shared/errors/app-error.js';
 import { formatSessionCookieToken } from '../../shared/utils/cookies.js';
+import type { AuthenticatedPassengerSession } from '../../shared/types/express.d.js';
 import {
   DEFAULT_PROHIBITED_TERMS,
   parseProhibitedTerms,
@@ -13,9 +14,15 @@ import {
   generateSessionId,
   generateSessionSecret,
   hashSessionSecret,
+  verifySessionSecret,
 } from './session-crypto.js';
+import { SessionRevocationService } from './session-revocation.service.js';
 import type { SessionRepository } from './sessions.repository.js';
 import { idempotencyKeySchema } from './sessions.schema.js';
+import type {
+  AccessBanService,
+  SuspensionStatusSummary,
+} from '../violations/access-ban.service.js';
 
 const SESSION_CREATE_IDEMPOTENCY_SCOPE = 'POST:/api/sessions';
 const IN_PROGRESS_LEASE_MS = 15_000;
@@ -32,24 +39,246 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export interface SanitizedSessionVerificationInfo {
+  lineId: string | null;
+  stationId: string | null;
+  stationName: string | null;
+  lastVerifiedAt: string | null;
+  graceStartedAt: string | null;
+  graceExpiresAt: string | null;
+}
+
+export interface RestoredSessionSnapshot extends SanitizedSessionSnapshot {
+  verification: SanitizedSessionVerificationInfo;
+}
+
+export interface HeartbeatSnapshot extends RestoredSessionSnapshot {
+  lastActivityAt: string;
+  serverTime: string;
+}
+
 export class SessionsService {
   private readonly prohibitedTerms: readonly string[];
+  private readonly revocationService: SessionRevocationService;
+  private readonly banService?: AccessBanService;
+  private readonly now: () => Date;
 
   constructor(
     private readonly repository: SessionRepository,
     private readonly env: AppEnv,
     private readonly logger: Logger,
+    options?: {
+      banService?: AccessBanService;
+      now?: () => Date;
+    },
   ) {
     const extraTerms = env.PROHIBITED_DISPLAY_NAMES
       ? parseProhibitedTerms(env.PROHIBITED_DISPLAY_NAMES)
       : [];
     this.prohibitedTerms = [...DEFAULT_PROHIBITED_TERMS, ...extraTerms];
+    this.revocationService = new SessionRevocationService(repository, logger);
+    this.banService = options?.banService;
+    this.now = options?.now ?? (() => new Date());
+  }
+
+  private async ensureCookieNotSuspended(
+    parsedToken: { sessionId: string; sessionSecret: string } | null | undefined,
+    now: Date,
+  ): Promise<void> {
+    if (!parsedToken) {
+      return;
+    }
+
+    const existing = await this.repository.findSessionBySessionId(parsedToken.sessionId);
+    if (!existing) {
+      return;
+    }
+
+    const secretValid = verifySessionSecret(
+      parsedToken.sessionSecret,
+      existing.sessionSecretHash,
+      this.env.SESSION_HASH_SECRET,
+    );
+    if (!secretValid) {
+      return;
+    }
+
+    if (this.banService) {
+      const activeBan = await this.banService.getActiveBan(existing.sessionId, now);
+      if (activeBan) {
+        throw AppError.forbidden(
+          'Access is temporarily suspended. Please wait until your suspension expires.',
+          'ACCESS_SUSPENDED',
+          {
+            banId: activeBan.banId,
+            status: 'SUSPENDED',
+            reason: activeBan.reason,
+            startedAt: activeBan.startedAt.toISOString(),
+            expiresAt: activeBan.expiresAt.toISOString(),
+            suspendedAt: activeBan.startedAt.toISOString(),
+            suspendedUntil: activeBan.expiresAt.toISOString(),
+            remainingMs: Math.max(0, activeBan.expiresAt.getTime() - now.getTime()),
+            remainingViolations: 0,
+            serverTime: now.toISOString(),
+          },
+          true,
+        );
+      }
+      return;
+    }
+
+    if (
+      existing.status === 'SUSPENDED' &&
+      existing.suspendedUntil !== null &&
+      existing.suspendedUntil.getTime() > now.getTime()
+    ) {
+      throw AppError.forbidden(
+        'Access is temporarily suspended. Please wait until your suspension expires.',
+        'ACCESS_SUSPENDED',
+        {
+          status: 'SUSPENDED',
+          reason: 'MAX_VIOLATIONS_REACHED',
+          expiresAt: existing.suspendedUntil.toISOString(),
+          suspendedUntil: existing.suspendedUntil.toISOString(),
+          remainingMs: Math.max(0, existing.suspendedUntil.getTime() - now.getTime()),
+          remainingViolations: 0,
+          serverTime: now.toISOString(),
+        },
+        true,
+      );
+    }
+  }
+
+  toSanitizedSnapshot(session: AuthenticatedPassengerSession): RestoredSessionSnapshot {
+    return {
+      sessionId: session.sessionId,
+      displayName: session.displayName,
+      status: session.status,
+      createdAt: session.createdAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+      verification: {
+        lineId: session.verifiedLineId,
+        stationId: session.verifiedStationId,
+        stationName: session.verifiedStationName,
+        lastVerifiedAt: session.lastVerifiedAt ? session.lastVerifiedAt.toISOString() : null,
+        graceStartedAt: session.locationGraceStartedAt
+          ? session.locationGraceStartedAt.toISOString()
+          : null,
+        graceExpiresAt: session.locationGraceExpiresAt
+          ? session.locationGraceExpiresAt.toISOString()
+          : null,
+      },
+    };
+  }
+
+  buildHeartbeatSnapshot(
+    session: AuthenticatedPassengerSession,
+    serverTime: Date = this.now(),
+  ): HeartbeatSnapshot {
+    return {
+      ...this.toSanitizedSnapshot(session),
+      lastActivityAt: session.lastActivityAt.toISOString(),
+      serverTime: serverTime.toISOString(),
+    };
+  }
+
+  async getSuspensionStatusByCookieToken(
+    parsedToken: { sessionId: string; sessionSecret: string } | null,
+  ): Promise<
+    SuspensionStatusSummary & {
+      sessionId: string;
+      displayName: string;
+    }
+  > {
+    if (!parsedToken) {
+      throw AppError.unauthorized('Session cookie is missing or invalid.', 'SESSION_MISSING');
+    }
+
+    const session = await this.repository.findSessionBySessionId(parsedToken.sessionId);
+    if (!session) {
+      throw AppError.unauthorized('Session is invalid.', 'SESSION_INVALID');
+    }
+
+    const secretValid = verifySessionSecret(
+      parsedToken.sessionSecret,
+      session.sessionSecretHash,
+      this.env.SESSION_HASH_SECRET,
+    );
+    if (!secretValid) {
+      throw AppError.unauthorized('Session is invalid.', 'SESSION_INVALID');
+    }
+
+    const now = this.now();
+    if (this.banService) {
+      const summary = await this.banService.getSuspensionStatus(session.sessionId, now);
+      return {
+        sessionId: session.sessionId,
+        displayName: session.displayName,
+        ...summary,
+      };
+    }
+
+    const isStillSuspended =
+      session.status === 'SUSPENDED' &&
+      (session.suspendedUntil === null || session.suspendedUntil.getTime() > now.getTime());
+
+    return {
+      sessionId: session.sessionId,
+      displayName: session.displayName,
+      suspended: isStillSuspended,
+      status: isStillSuspended
+        ? 'ACTIVE'
+        : session.suspendedUntil && session.suspendedUntil.getTime() <= now.getTime()
+          ? 'EXPIRED'
+          : 'NONE',
+      banId: null,
+      reason: isStillSuspended ? 'MAX_VIOLATIONS_REACHED' : null,
+      startedAt: null,
+      expiresAt: session.suspendedUntil ? session.suspendedUntil.toISOString() : null,
+      remainingMs:
+        isStillSuspended && session.suspendedUntil
+          ? Math.max(0, session.suspendedUntil.getTime() - now.getTime())
+          : 0,
+      serverTime: now.toISOString(),
+    };
+  }
+
+  async logoutByCookieToken(
+    parsedToken: { sessionId: string; sessionSecret: string } | null,
+  ): Promise<void> {
+    if (!parsedToken) {
+      return;
+    }
+
+    const now = this.now();
+    await this.ensureCookieNotSuspended(parsedToken, now);
+
+    const session = await this.repository.findSessionBySessionId(parsedToken.sessionId);
+    if (!session) {
+      return;
+    }
+
+    const secretValid = verifySessionSecret(
+      parsedToken.sessionSecret,
+      session.sessionSecretHash,
+      this.env.SESSION_HASH_SECRET,
+    );
+
+    if (!secretValid) {
+      return;
+    }
+
+    await this.revocationService.revokeSession(session.sessionId, 'PASSENGER_LOGOUT');
   }
 
   async createAnonymousSession(input: {
     rawDisplayName: string;
     rawIdempotencyKey: string | undefined;
+    existingCookieToken?: { sessionId: string; sessionSecret: string } | null;
   }): Promise<CreateSessionOutcome> {
+    const now = this.now();
+    await this.ensureCookieNotSuspended(input.existingCookieToken, now);
+
     if (!input.rawIdempotencyKey || input.rawIdempotencyKey.trim().length === 0) {
       throw AppError.badRequest(
         'Idempotency-Key header is required for session creation.',
@@ -78,7 +307,6 @@ export class SessionsService {
       normalizedDisplayName: validation.normalizedName,
     });
 
-    const now = new Date();
     const lockedUntil = new Date(now.getTime() + IN_PROGRESS_LEASE_MS);
     const idempotencyExpiresAt = new Date(now.getTime() + this.env.IDEMPOTENCY_RETENTION);
 
@@ -134,7 +362,7 @@ export class SessionsService {
     }
 
     // If a previous process crashed while holding the lock, reclaim it atomically after lease expiry.
-    const now = new Date();
+    const now = this.now();
     if (input.initialRecord.lockedUntil.getTime() <= now.getTime()) {
       const reclaimed = await this.repository.reclaimStaleIdempotencyKey({
         scope: SESSION_CREATE_IDEMPOTENCY_SCOPE,
@@ -192,7 +420,7 @@ export class SessionsService {
     displayName: string;
     normalizedDisplayName: string;
   }): Promise<CreateSessionOutcome> {
-    const createdAt = new Date();
+    const createdAt = this.now();
     const expiresAt = new Date(createdAt.getTime() + this.env.SESSION_MAX_AGE);
     const sessionId = generateSessionId();
     const sessionSecret = generateSessionSecret();
