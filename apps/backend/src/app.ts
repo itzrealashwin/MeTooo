@@ -13,16 +13,19 @@ import { createHealthRouter } from './modules/health/health.routes.js';
 import type { DatabaseHealthChecker } from './modules/health/health.service.js';
 import type { NicknameAvailabilityPort } from './modules/passenger-entry/nickname-availability.port.js';
 import { createPassengerEntryRouter } from './modules/passenger-entry/passenger-entry.routes.js';
+import type { SessionRepository } from './modules/sessions/sessions.repository.js';
+import { createSessionsRouter } from './modules/sessions/sessions.routes.js';
 
 export interface CreateAppOptions {
   env: AppEnv;
   logger: Logger;
   checkDb?: DatabaseHealthChecker;
   nicknameAvailabilityPort?: NicknameAvailabilityPort;
+  sessionRepository?: SessionRepository;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb, nicknameAvailabilityPort } = options;
+  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 
@@ -76,6 +79,9 @@ export function createApp(options: CreateAppOptions): Express {
   });
 
   app.use(env.API_PREFIX, apiRateLimiter);
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api', apiRateLimiter);
+  }
   app.use(
     `${env.API_PREFIX}/health`,
     createHealthRouter({
@@ -90,6 +96,16 @@ export function createApp(options: CreateAppOptions): Express {
       availabilityPort: nicknameAvailabilityPort,
     }),
   );
+
+  const sessionsRouter = createSessionsRouter({
+    env,
+    logger,
+    repository: sessionRepository,
+  });
+  app.use(`${env.API_PREFIX}/sessions`, sessionsRouter);
+  if (env.API_PREFIX !== '/api') {
+    app.use('/api/sessions', sessionsRouter);
+  }
 
   app.use(notFoundMiddleware);
   app.use(createErrorMiddleware({ logger, isProduction }));

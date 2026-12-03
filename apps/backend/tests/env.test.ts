@@ -52,4 +52,29 @@ describe('Environment validation (parseEnv)', () => {
       }),
     ).toThrow(/API_PREFIX/);
   });
+
+  it('requires strong SESSION_HASH_SECRET and Secure cookies in production', () => {
+    expect(() =>
+      parseEnv({
+        ...validEnv,
+        NODE_ENV: 'production',
+      }),
+    ).toThrow(/SESSION_HASH_SECRET/);
+
+    expect(() =>
+      parseEnv({
+        ...validEnv,
+        NODE_ENV: 'production',
+        SESSION_HASH_SECRET: 'production-super-strong-secret-key-0123456789',
+        SESSION_COOKIE_SECURE: 'false',
+      }),
+    ).toThrow(/SESSION_COOKIE_SECURE/);
+
+    const prodParsed = parseEnv({
+      ...validEnv,
+      NODE_ENV: 'production',
+      SESSION_HASH_SECRET: 'production-super-strong-secret-key-0123456789',
+    });
+    expect(prodParsed.SESSION_COOKIE_SECURE).toBe(true);
+  });
 });

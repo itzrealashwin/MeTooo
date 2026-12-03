@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../../components/layout/AppShell';
-import { ApiClientError } from '../../lib/api/client';
+import { ApiClientError, apiClient } from '../../lib/api/client';
+import * as sessionsApi from '../sessions/sessions.api';
+import { SessionProvider } from '../sessions/SessionProvider';
 import { EntryReadyPage } from './EntryReadyPage';
-import * as passengerEntryApi from './passenger-entry.api';
 import { PassengerEntryProvider } from './PassengerEntryProvider';
 import { WelcomePage } from './WelcomePage';
 
@@ -17,21 +18,27 @@ afterEach(() => {
 
 function renderPassengerFlow(initialEntries: string[] = ['/']) {
   return render(
-    <PassengerEntryProvider>
-      <MemoryRouter initialEntries={initialEntries}>
-        <AppShell>
-          <Routes>
-            <Route path="/" element={<WelcomePage />} />
-            <Route path="/entry/next" element={<EntryReadyPage />} />
-          </Routes>
-        </AppShell>
-      </MemoryRouter>
-    </PassengerEntryProvider>,
+    <SessionProvider>
+      <PassengerEntryProvider>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppShell>
+            <Routes>
+              <Route path="/" element={<WelcomePage />} />
+              <Route path="/entry/next" element={<EntryReadyPage />} />
+            </Routes>
+          </AppShell>
+        </MemoryRouter>
+      </PassengerEntryProvider>
+    </SessionProvider>,
   );
 }
 
-describe('Passenger Entry WelcomePage (Submodule 1A)', () => {
-  it('renders branding, welcome heading, description, display name input, and Continue button', () => {
+describe('Passenger Entry & Session Creation Flow (Submodule 1A + 1B)', () => {
+  it('configures API client with credentials enabled for HttpOnly cookies', () => {
+    expect(apiClient.defaults.withCredentials).toBe(true);
+  });
+
+  it('renders branding, welcome heading, display name input, and Continue button', () => {
     renderPassengerFlow();
 
     expect(screen.getByText('Metooo')).toBeInTheDocument();
@@ -41,7 +48,7 @@ describe('Passenger Entry WelcomePage (Submodule 1A)', () => {
   });
 
   it('displays frontend validation messages without calling the backend for invalid input', async () => {
-    const apiSpy = vi.spyOn(passengerEntryApi, 'validatePassengerDisplayName');
+    const apiSpy = vi.spyOn(sessionsApi, 'createAnonymousSession');
     const user = userEvent.setup();
     renderPassengerFlow();
 
@@ -65,12 +72,13 @@ describe('Passenger Entry WelcomePage (Submodule 1A)', () => {
     expect(apiSpy).not.toHaveBeenCalled();
   });
 
-  it('submits valid name to backend, stores in memory only, and navigates to next step', async () => {
-    const apiSpy = vi.spyOn(passengerEntryApi, 'validatePassengerDisplayName').mockResolvedValue({
+  it('creates anonymous session via POST /sessions, avoids browser storage, and navigates next', async () => {
+    const apiSpy = vi.spyOn(sessionsApi, 'createAnonymousSession').mockResolvedValue({
+      sessionId: 'sess-1111-2222-3333',
       displayName: 'Rohan Deshmukh',
-      normalizedName: 'rohan deshmukh',
-      isValid: true,
-      availabilityStatus: 'pending_room_context',
+      status: 'LOCATION_CHECK_PENDING',
+      createdAt: '2026-06-01T10:00:00.000Z',
+      expiresAt: '2026-06-01T14:00:00.000Z',
     });
 
     const user = userEvent.setup();
@@ -80,24 +88,37 @@ describe('Passenger Entry WelcomePage (Submodule 1A)', () => {
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Display name ready')).toBeInTheDocument();
+      expect(screen.getByText('Anonymous session created')).toBeInTheDocument();
     });
 
-    expect(apiSpy).toHaveBeenCalledWith('Rohan Deshmukh');
+    expect(apiSpy).toHaveBeenCalledTimes(1);
+    expect(apiSpy.mock.calls[0]?.[0]).toBe('Rohan Deshmukh');
+    expect(apiSpy.mock.calls[0]?.[1]).toBeTruthy();
+
     expect(screen.getByText('Rohan Deshmukh')).toBeInTheDocument();
-    expect(screen.getByText('rohan deshmukh')).toBeInTheDocument();
+    expect(screen.getByText('sess-1111-2222-3333')).toBeInTheDocument();
+    expect(screen.getByText('LOCATION_CHECK_PENDING')).toBeInTheDocument();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
   });
 
-  it('shows user-friendly message when backend validation or network fails', async () => {
-    vi.spyOn(passengerEntryApi, 'validatePassengerDisplayName').mockRejectedValueOnce(
-      new ApiClientError({
-        message: 'That display name includes a reserved or prohibited term. Please choose another.',
-        statusCode: 400,
-        code: 'DISPLAY_NAME_PROHIBITED_TERM',
-      }),
-    );
+  it('shows friendly error on failed session creation and reuses Idempotency-Key on retry', async () => {
+    const apiSpy = vi
+      .spyOn(sessionsApi, 'createAnonymousSession')
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          message: 'Unable to reach Metooo backend service',
+          statusCode: 0,
+          code: 'NETWORK_ERROR',
+        }),
+      )
+      .mockResolvedValueOnce({
+        sessionId: 'sess-retry-0001',
+        displayName: 'Commuter One',
+        status: 'LOCATION_CHECK_PENDING',
+        createdAt: '2026-06-01T10:00:00.000Z',
+        expiresAt: '2026-06-01T14:00:00.000Z',
+      });
 
     const user = userEvent.setup();
     renderPassengerFlow();
@@ -106,27 +127,22 @@ describe('Passenger Entry WelcomePage (Submodule 1A)', () => {
     await user.click(screen.getByRole('button', { name: /continue/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/reserved or prohibited term/i);
-    });
-
-    vi.spyOn(passengerEntryApi, 'validatePassengerDisplayName').mockRejectedValueOnce(
-      new ApiClientError({
-        message: 'Unable to reach Metooo backend service',
-        statusCode: 0,
-        code: 'NETWORK_ERROR',
-      }),
-    );
-
-    await user.click(screen.getByRole('button', { name: /continue/i }));
-
-    await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Unable to reach Metooo right now. Check your connection and try again.',
       );
     });
+
+    await user.click(screen.getByRole('button', { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Anonymous session created')).toBeInTheDocument();
+    });
+
+    expect(apiSpy).toHaveBeenCalledTimes(2);
+    expect(apiSpy.mock.calls[0]?.[1]).toBe(apiSpy.mock.calls[1]?.[1]);
   });
 
-  it('redirects direct access to /entry/next back to / when no validated name exists', async () => {
+  it('redirects direct access to /entry/next back to / when no active session exists', async () => {
     renderPassengerFlow(['/entry/next']);
 
     await waitFor(() => {

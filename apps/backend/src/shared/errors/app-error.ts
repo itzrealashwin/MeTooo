@@ -24,8 +24,20 @@ export class AppError extends Error {
     return new AppError({ statusCode: 400, code, message, details });
   }
 
+  static unauthorized(message = 'Authentication required', code = 'UNAUTHORIZED'): AppError {
+    return new AppError({ statusCode: 401, code, message });
+  }
+
+  static forbidden(message = 'Access forbidden', code = 'FORBIDDEN'): AppError {
+    return new AppError({ statusCode: 403, code, message });
+  }
+
   static notFound(message = 'Resource not found', code = 'NOT_FOUND'): AppError {
     return new AppError({ statusCode: 404, code, message });
+  }
+
+  static conflict(message: string, code = 'CONFLICT', details?: unknown): AppError {
+    return new AppError({ statusCode: 409, code, message, details });
   }
 
   static serviceUnavailable(
