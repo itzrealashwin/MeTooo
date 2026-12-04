@@ -29,23 +29,22 @@ export function passengerSessionMiddleware(
   const isMetroVerified = verifiedHeader === undefined ? true : verifiedHeader === 'true';
 
   const session = {
-    passengerId: rawPassengerId,
+    passengerId: req.passengerSession?.sessionId ?? rawPassengerId,
     isMetroVerified,
   };
 
   req.passenger = session;
-  req.passengerSession = session;
 
   next();
 }
 
 export function requireMetroVerified(req: Request, _res: Response, next: NextFunction): void {
-  if (!req.passengerSession) {
+  if (!req.passenger) {
     next(AppError.unauthorized('Passenger session not initialized', 'SESSION_REQUIRED'));
     return;
   }
 
-  if (!req.passengerSession.isMetroVerified) {
+  if (!req.passenger.isMetroVerified) {
     next(
       AppError.forbidden(
         'Metro access verification is required before starting a journey',

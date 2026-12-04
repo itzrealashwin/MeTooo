@@ -27,10 +27,12 @@ export interface CreateAppOptions {
   checkDb?: DatabaseHealthChecker;
   metroService?: MetroService;
   journeyService?: JourneyService;
+  nicknameAvailabilityPort?: NicknameAvailabilityPort;
+  sessionRepository?: SessionRepository;
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb } = options;
+  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository } = options;
   const metroService = options.metroService ?? new MetroService();
   const journeyService =
     options.journeyService ??
@@ -39,12 +41,6 @@ export function createApp(options: CreateAppOptions): Express {
       repository: new MongooseJourneyRepository(),
       transferTimeoutMinutes: env.TRANSFER_TIMEOUT_MINUTES,
     });
-  nicknameAvailabilityPort?: NicknameAvailabilityPort;
-  sessionRepository?: SessionRepository;
-}
-
-export function createApp(options: CreateAppOptions): Express {
-  const { env, logger, checkDb, nicknameAvailabilityPort, sessionRepository } = options;
   const app = express();
   const isProduction = env.NODE_ENV === 'production';
 

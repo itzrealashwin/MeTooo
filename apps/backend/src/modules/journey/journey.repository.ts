@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { IdempotencyRecordModel, JourneyModel } from './journey.model.js';
+import { JourneyIdempotencyRecordModel, JourneyModel } from './journey.model.js';
 import type { JourneyLeg, JourneyRecord } from './journey.types.js';
 
 export interface StoredIdempotencyResponse {
@@ -123,7 +123,7 @@ export class MongooseJourneyRepository implements JourneyRepository {
     if (mongoose.connection.readyState !== 1) {
       return null;
     }
-    const doc = await IdempotencyRecordModel.findOne({
+    const doc = await JourneyIdempotencyRecordModel.findOne({
       compositeKey,
       expiresAt: { $gt: new Date() },
     }).lean();
@@ -146,7 +146,7 @@ export class MongooseJourneyRepository implements JourneyRepository {
       return;
     }
     const ttlMs = (options.ttlSeconds ?? 3600) * 1000;
-    await IdempotencyRecordModel.updateOne(
+    await JourneyIdempotencyRecordModel.updateOne(
       { compositeKey: options.compositeKey },
       {
         $setOnInsert: {

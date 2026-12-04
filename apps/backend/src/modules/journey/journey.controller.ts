@@ -10,7 +10,7 @@ export class JourneyController {
   }
 
   createJourney = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const { fromStationId, toStationId } = req.body as {
       fromStationId: string;
       toStationId: string;
@@ -34,7 +34,7 @@ export class JourneyController {
   };
 
   getCurrentJourney = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journey = await this.journeyService.getCurrentJourney(passengerId);
 
     sendSuccess(req, res, {
@@ -44,7 +44,7 @@ export class JourneyController {
   };
 
   confirmTransfer = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journeyId = req.params.id as string;
     const idempotencyKey = req.header('idempotency-key')?.trim() || undefined;
 
@@ -63,7 +63,7 @@ export class JourneyController {
   };
 
   cancelJourney = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journeyId = req.params.id as string;
     const journey = await this.journeyService.cancelJourney(passengerId, journeyId);
 
@@ -74,7 +74,7 @@ export class JourneyController {
   };
 
   completeJourney = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journeyId = req.params.id as string;
     const journey = await this.journeyService.completeJourney(passengerId, journeyId);
 
@@ -85,7 +85,7 @@ export class JourneyController {
   };
 
   devSimulateTrainMatch = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journeyId = req.params.id as string;
     const existing = await this.journeyService.getJourneyByIdForPassenger(passengerId, journeyId);
     const { legIndex, trainId } = req.body as { legIndex?: number; trainId: string };
@@ -104,7 +104,7 @@ export class JourneyController {
   };
 
   devSimulateInterchange = async (req: Request, res: Response): Promise<void> => {
-    const passengerId = req.passengerSession!.passengerId;
+    const passengerId = req.passenger!.passengerId;
     const journeyId = req.params.id as string;
     const existing = await this.journeyService.getJourneyByIdForPassenger(passengerId, journeyId);
     const { legIndex } = req.body as { legIndex?: number };

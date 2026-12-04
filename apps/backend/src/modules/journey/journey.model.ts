@@ -78,7 +78,7 @@ export const JourneyModel =
   (mongoose.models.Journey as mongoose.Model<JourneyDocument> | undefined) ??
   mongoose.model<JourneyDocument>('Journey', journeySchema);
 
-const idempotencyRecordSchema = new Schema(
+const journeyIdempotencyRecordSchema = new Schema(
   {
     compositeKey: { type: String, required: true, unique: true, index: true },
     passengerId: { type: String, required: true },
@@ -87,11 +87,18 @@ const idempotencyRecordSchema = new Schema(
     responseBody: { type: Schema.Types.Mixed, required: true },
     expiresAt: { type: Date, required: true, index: { expires: 0 } },
   },
-  { timestamps: true },
+  { timestamps: true, collection: 'journeyIdempotencyRecords' },
 );
 
-export type IdempotencyRecordDocument = InferSchemaType<typeof idempotencyRecordSchema>;
+export type JourneyIdempotencyRecordDocument = InferSchemaType<
+  typeof journeyIdempotencyRecordSchema
+>;
 
-export const IdempotencyRecordModel =
-  (mongoose.models.IdempotencyRecord as mongoose.Model<IdempotencyRecordDocument> | undefined) ??
-  mongoose.model<IdempotencyRecordDocument>('IdempotencyRecord', idempotencyRecordSchema);
+export const JourneyIdempotencyRecordModel =
+  (mongoose.models.JourneyIdempotencyRecord as
+    | mongoose.Model<JourneyIdempotencyRecordDocument>
+    | undefined) ??
+  mongoose.model<JourneyIdempotencyRecordDocument>(
+    'JourneyIdempotencyRecord',
+    journeyIdempotencyRecordSchema,
+  );
